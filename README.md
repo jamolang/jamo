@@ -4,6 +4,8 @@
 
 <p align="center"><b>A small, friendly programming language that turns your code into real Windows programs.</b></p>
 
+<p align="center"><a href="https://jamolang.online"><b>jamolang.online</b></a> &middot; <a href="https://jamolang.online/guide.html">Guide</a> &middot; <a href="https://jamolang.online/download.html">Download</a> &middot; <a href="https://jamolang.online/libraries/index.html">Libraries</a></p>
+
 ---
 
 ## What is Jamo?
