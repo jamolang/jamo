@@ -2585,20 +2585,28 @@ func main()
     net.set_timeout(30.0)
     print(show(net.get(f"{site}/hello")))
 
-    # Many requests leak nothing: handles stay the same, and memory's highest point in the second half
-    # is no higher than in the first. Memory rises and falls as the cleaner runs, so single points can't say
+    # Many requests leak nothing: the fewest handles seen late on is no more than the fewest early on, and memory's
+    # highest point in the second half is no higher than in the first. Windows' web helpers come and go, each holding
+    # handles for a moment, and memory rises and falls as the cleaner runs, so single readings can't say
     var rounds = int(args()[2])
-    var handles = 0
+    var early_floor = 1000000
+    var late_floor = 1000000
     var first_peak = 0
     var second_peak = 0
     var counters = memory(80)
     for i in 0..rounds
-        if i == 50
-            handles = handle_count()
-        end
         var r = net.get(f"{site}/hello")
         if r.status != 200
             print(f"round {i} failed: {show(r)}")
+        end
+        if i >= 20 and i % 5 == 0
+            var handles_now = handle_count()
+            if i < rounds / 3 and handles_now < early_floor
+                early_floor = handles_now
+            end
+            if i >= rounds * 2 / 3 and handles_now < late_floor
+                late_floor = handles_now
+            end
         end
         if i >= 100 and i % 10 == 0
             K32GetProcessMemoryInfo(GetCurrentProcess(), counters, 80)
@@ -2611,8 +2619,12 @@ func main()
             end
         end
     end
-    print(f"before {handles} {first_peak}")
-    print(f"after {handle_count()} {second_peak}")
+    var final_handles = handle_count()
+    if final_handles < late_floor
+        late_floor = final_handles
+    end
+    print(f"before {early_floor} {first_peak}")
+    print(f"after {late_floor} {second_peak}")
     net.close()
 end
 """
@@ -2718,7 +2730,8 @@ func main()
     print(f"{dropped.done()} {show(dropped.response())}")
 
     # Many requests, some cancelled, leak nothing, and every block is given back once WinHTTP has closed its handle
-    var handles = 0
+    var early_floor = 1000000
+    var late_floor = 1000000
     var first_peak = 0
     var second_peak = 0
     var counters = memory(80)
@@ -2739,8 +2752,14 @@ func main()
             end
             batch = []
         end
-        if i == 40
-            handles = handle_count()
+        if i >= 20 and i % 5 == 0
+            var handles_now = handle_count()
+            if i < rounds / 3 and handles_now < early_floor
+                early_floor = handles_now
+            end
+            if i >= rounds * 2 / 3 and handles_now < late_floor
+                late_floor = handles_now
+            end
         end
         if i >= rounds / 5 and i % 20 == 0
             K32GetProcessMemoryInfo(GetCurrentProcess(), counters, 80)
@@ -2760,8 +2779,12 @@ func main()
         tries += 1
     end
     print(f"still closing {net.closing_count()}")
-    print(f"before {handles} {first_peak}")
-    print(f"after {handle_count()} {second_peak}")
+    var final_handles = handle_count()
+    if final_handles < late_floor
+        late_floor = final_handles
+    end
+    print(f"before {early_floor} {first_peak}")
+    print(f"after {late_floor} {second_peak}")
     net.close()
 end
 """
