@@ -55,7 +55,8 @@ adapter.stdout.on("data", chunk => {
     const scopes = await send("scopes", { frameId: 0 });
     const vars = await send("variables", { variablesReference: scopes.body.scopes[0].variablesReference });
     for (const v of vars.body.variables) console.log("  var", v.name + ":", v.type, "=", v.value);
-    const up = await send("variables", { variablesReference: 2 });
+    const upScopes = await send("scopes", { frameId: 1 });
+    const up = await send("variables", { variablesReference: upScopes.body.scopes[0].variablesReference });
     console.log("  one call up:", up.body.variables.map(v => v.name).join(", "));
     const hover = await send("evaluate", { expression: "amount", frameId: 0, context: "hover" });
     console.log("  hover amount:", hover.body.result);

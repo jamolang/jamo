@@ -2028,9 +2028,9 @@ Stopped at game.jamo line 14 (breakpoint)
   e: Enemy = Enemy{name: "orc", hp: 10, speed: 1.5, mood: Mood.ANGRY}
 ```
 
-`b 14` puts a breakpoint on line 14 (`b enemy.jamo:14` for another file), and `c` runs until it gets to one. `n` runs one line, stepping over any calls on it, `s` steps into a call, and `o` runs until this function gives back its answer. `v` shows the variables, `p name` shows one, `w` shows the calls it's in, and `q` stops the program. Pressing Enter on its own does the last `c`, `n`, `s` or `o` again.
+`b 14` puts a breakpoint on line 14 (`b enemy.jamo:14` for another file), and `c` runs until it gets to one. `n` runs one line, stepping over any calls on it, `s` steps into a call, and `o` runs until this function gives back its answer. `v` shows the variables, `p name` shows one and what's inside it, `p hero.pos.x` or `p items[2]` looks deeper, `w` shows the calls it's in, and `q` stops the program. Pressing Enter on its own does the last `c`, `n`, `s` or `o` again.
 
-In VS Code with the Jamo extension, it's even easier: click left of a line number to put a red breakpoint dot there, then press F5. The program stops on that line, the variables show on the left, and the buttons at the top step and continue.
+In VS Code with the Jamo extension, it's even easier: click left of a line number to put a red breakpoint dot there, then press F5. The program stops on that line, the variables show on the left, and the buttons at the top step and continue. Click the arrow by a struct or an array to open it, and hover over a name to see its value.
 
 If the program crashes while you're debugging, it stops on the crashing line first, with the calls and variables just as they were, so you can see what went wrong. In VS Code it shows as an exception. Going on lets the error show and the program end, the same as always. A crash that a `try` catches doesn't stop it.
 

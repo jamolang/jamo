@@ -4,6 +4,8 @@ What changed in each version of Jamo.
 
 ## Not released yet
 
+- The debugger looks inside structs and arrays as deep as you like: in VS Code, click the arrow by one in the Variables panel to open it, and hover or type `hero.pos.x` or `items[2]` in the Debug Console. In `jamo debug`, `p hero.pos.x` and `p items[2]` work, and `p` on a struct or array lists what's inside it.
+- Inside a function written in place, the debugger also shows the variables it uses from around it.
 - VS Code: **Find All References** (Shift+F12) and **Rename Symbol** (F2) for functions, structs, fields, methods, enum members, constants and variables, across every file of a program, including through `use ... as`. A local is only looked for in its own function, and text in quotes and comments is left alone. Renaming won't go ahead when two structs share the field or method name and it can't tell them apart, and says why.
 - The debugger stops on a crash: on the crashing line, with the calls and variables as they were, before the error is shown. VS Code shows it as an exception with the message. Crashes a `try` catches don't stop it.
 - A function written straight into a variable, a struct field or an assignment, like `var jump = func(...)`, shows by that name in the debugger, `--trace` and a run error's list of calls, where it used to show as `(lambda 1)`.

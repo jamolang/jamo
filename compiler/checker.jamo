@@ -84,6 +84,7 @@ struct Checker
     read_lists: [[int]]
     lambdas: [LambdaFrame]
     lambda_count: int
+    debug_type_tables: [int]  # Each jamo_debug_types() in the debugger library
 end
 
 # Checking a function written in place puts aside the scopes around it. A name it doesn't have itself is looked for
@@ -96,6 +97,7 @@ struct LambdaFrame
     next_slot: int
     loops_open: int
     captured: [string]
+    hooks: [int]          # --debug: the info of each line inside, which gets the captured values at the end
 end
 
 func new_scope(): Scope
@@ -233,7 +235,7 @@ end
 # --- Starting ---
 
 func check_program(program: Program, errors: Errors)
-    var c = Checker{program: program, errors: errors, names: new_dict(), claims: [], function_places: new_dict(), function_list: [], constants: new_dict(), constant_state: new_dict(), structs: new_dict(), enums: new_dict(), scopes: [], current: new_function(), next_slot: 0, loops_open: 0, generic_structs: new_dict(), generic_functions: new_dict(), generic_methods: new_dict(), generic_list: [], copy_of: new_dict(), warned_patterns: [], copies_made: 0, quiet: false, made_from: new_dict(), made_by: [], made_lines: [], made_columns: [], made_lengths: [], made_files: [], pointed_at: [], global_vars: [], global_places: new_dict(), global_order: new_dict(), setting_up: -1, user: "", calls_by: new_dict(), call_lists: [], reads_by: new_dict(), read_lists: [], lambdas: [], lambda_count: 0}
+    var c = Checker{program: program, errors: errors, names: new_dict(), claims: [], function_places: new_dict(), function_list: [], constants: new_dict(), constant_state: new_dict(), structs: new_dict(), enums: new_dict(), scopes: [], current: new_function(), next_slot: 0, loops_open: 0, generic_structs: new_dict(), generic_functions: new_dict(), generic_methods: new_dict(), generic_list: [], copy_of: new_dict(), warned_patterns: [], copies_made: 0, quiet: false, made_from: new_dict(), made_by: [], made_lines: [], made_columns: [], made_lengths: [], made_files: [], pointed_at: [], global_vars: [], global_places: new_dict(), global_order: new_dict(), setting_up: -1, user: "", calls_by: new_dict(), call_lists: [], reads_by: new_dict(), read_lists: [], lambdas: [], lambda_count: 0, debug_type_tables: []}
     c.check()
 end
 
@@ -356,6 +358,7 @@ func Checker.check()
     if setup.name == SETUP_NAME
         self.check_setup_order(setup)
     end
+    self.fill_debug_type_tables()
 end
 
 # --- Variables outside functions ---
@@ -2645,12 +2648,22 @@ end
 
 func Checker.check_call(place: int): int
     var e = self.ex(place)
+    if e.name == "jamo_debug_types" and len(e.inputs) == 0
+        # --debug: becomes the text of every struct's fields, once all of them are known
+        e.kind = EX_STRING
+        e.text = ""
+        self.debug_type_tables.add(place)
+        return TYPE_STRING
+    end
     var local = self.find_variable(e.name)
     if local.slot == -1 or local.slot <= FIRST_GLOBAL_SLOT
         e.name = self.own_name(e.name, e.file)
     end
     if e.name == "jamo_debug_line" and len(e.inputs) == 3 and self.ex(e.inputs[1]).kind == EX_STRING and self.ex(e.inputs[1]).text == ""
         self.ex(e.inputs[1]).text = self.debug_info(e.file)
+        if len(self.lambdas) > 0
+            self.lambdas[len(self.lambdas) - 1].hooks.add(e.inputs[1])
+        end
     end
     var variable = self.find_variable(e.name)
     if variable.slot != -1 and self.program.types.is_function(variable.type) and len(e.type_args) == 0
@@ -2994,7 +3007,7 @@ func Checker.check_lambda(place: int): int
         self.check_type_exists(e.type_args[i], e.field_lines[i], e.field_columns[i], e.field_lengths[i], e.file)
         function.inputs.add(Input{name: e.field_names[i], line: e.field_lines[i], column: e.field_columns[i], length: e.field_lengths[i], type: e.type_args[i]})
     end
-    self.lambdas.add(LambdaFrame{scopes: self.scopes, current: self.current, user: self.user, next_slot: self.next_slot, loops_open: self.loops_open, captured: []})
+    self.lambdas.add(LambdaFrame{scopes: self.scopes, current: self.current, user: self.user, next_slot: self.next_slot, loops_open: self.loops_open, captured: [], hooks: []})
     self.current = function
     self.user = function.name
     self.next_slot = 0
@@ -3065,7 +3078,11 @@ end
 func Checker.finish_lambda(place: int, function: Function, answer: int): int
     var e = self.ex(place)
     function.slot_count = self.next_slot
-    var frame = self.lambdas.pop()
+    var frame = self.lambdas[len(self.lambdas) - 1]
+    for hook in frame.hooks
+        self.add_debug_captures(hook, function, frame.captured)
+    end
+    self.lambdas.pop()
     var captured = frame.captured
     self.scopes = frame.scopes
     self.current = frame.current
@@ -3174,6 +3191,43 @@ func Checker.debug_info(file: int): string
         end
     end
     return out
+end
+
+# A function written in place reads its captured values from its block, its first input: each line inside it lists
+# them too, as NAME:@BLOCK,PLACE:KIND, unless a variable of its own has that name
+func Checker.add_debug_captures(hook: int, function: Function, captured: [string])
+    var e = self.ex(hook)
+    if e.text == ""
+        return
+    end
+    var block = 16 + (len(function.inputs) - 1) * 8
+    var front = self.scopes[0]
+    for i in 0..len(captured)
+        if find(e.text, "|" + captured[i] + ":") < 0 and front.places.has(captured[i])
+            var variable = front.variables[front.places.get(captured[i])]
+            e.text += "|" + captured[i] + ":@" + string(block) + "," + string((i + 1) * 8) + ":" + self.debug_kind(variable.type, true)
+        end
+    end
+end
+
+# Every struct as tNAME{FIELD=KIND;...}, with | between, so the debugger can look inside any of them
+func Checker.fill_debug_type_tables()
+    if len(self.debug_type_tables) == 0
+        return
+    end
+    var table = ""
+    for i in 0..len(self.program.types.entries)
+        var type = TYPE_FIRST_CUSTOM + i
+        if self.program.types.entries[i].is_struct
+            if table != ""
+                table += "|"
+            end
+            table += self.debug_kind(type, true)
+        end
+    end
+    for place in self.debug_type_tables
+        self.ex(place).text = table
+    end
 end
 
 # i, f, b, s, x for a function, aKIND for an array, eNAME{A,B} for an enum, tNAME{FIELD=KIND;...} for a struct

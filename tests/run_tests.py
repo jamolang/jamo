@@ -644,6 +644,39 @@ def test_debugger(work):
     ran = run([node, str(ROOT / "tests" / "debug" / "vscode_crash.js"), str(ROOT / "vscode" / "debug_adapter.js"), str(folder / "crash.jamo"), str(JAMO)], cwd=folder)
     want = "stopped: exception | index 5 is outside this array, which has 3 items\ntop: risky line 8\nexited: 1\n"
     report("the VS Code debugger stops on a crash as an exception, with its message", ran.returncode == 0 and clean(ran.stdout) == want, f"{ran.stdout}\n{ran.stderr}")
+    # Inside a function written in place, the values it captured show too, and structs and arrays open
+    shutil.copy(ROOT / "tests" / "debug" / "inside.jamo", folder / "inside.jamo")
+    ran = run([node, str(ROOT / "tests" / "debug" / "vscode_inside.js"), str(ROOT / "vscode" / "debug_adapter.js"), str(folder / "inside.jamo"), str(JAMO)], cwd=folder)
+    want = (
+        'in add: n=1, total=14, bonus=10, hero=Hero{name: "Ana", pos: Point, bag: [2 items]}+\n'
+        'hero: name="Ana", pos=Point{x: 3, y: 4}+, bag=["sword", "map"]+\n'
+        "hero.pos: x=3, y=4\n"
+        'hero.bag: [0]="sword", [1]="map"\n'
+        "points: [0]=Point{x: 1, y: 2}+, [1]=Point{x: 5, y: 6}+\n"
+        "points[1]: x=5, y=6\n"
+        "hero.pos.y: 4 int\n"
+        "points[0]: Point{x: 1, y: 2} true\n"
+        "exited: 0\n"
+    )
+    report("the VS Code debugger shows captured values and opens structs and arrays", ran.returncode == 0 and clean(ran.stdout) == want, f"{ran.stdout}\n{ran.stderr}\nwanted:\n{want}")
+    ran = subprocess.run([str(JAMO), "debug", "inside.jamo"], cwd=folder, input="b 15\nc\np points[1]\np hero.bag[0]\nb 18\nc\nv\np hero\np hero.pos.x\np nope.x\nc\n",
+                         capture_output=True, text=True, timeout=60, encoding="utf-8")
+    want = (
+        "Debugging inside.jamo. It stops at its first line. Type help for the commands.\n"
+        'Stopped at inside.jamo line 13\n  13 | var hero = Hero{name: "Ana", pos: Point{x: 3, y: 4}, bag: ["sword", "map"]}\n'
+        "(jamo)   Breakpoint at inside.jamo line 15.\n"
+        "(jamo) Stopped at inside.jamo line 15 (breakpoint)\n  15 | var bonus = 10\n"
+        "(jamo)   points[1]: Point = Point{x: 5, y: 6}\n    x: int = 5\n    y: int = 6\n"
+        '(jamo)   hero.bag[0]: string = "sword"\n'
+        "(jamo)   Breakpoint at inside.jamo line 18.\n"
+        "(jamo) Stopped at inside.jamo line 18 (breakpoint)\n  18 | return total\n"
+        '(jamo)   n: int = 1\n  total: int = 14\n  bonus: int = 10\n  hero: Hero = Hero{name: "Ana", pos: Point, bag: [2 items]}\n'
+        '(jamo)   hero: Hero = Hero{name: "Ana", pos: Point, bag: [2 items]}\n    name: string = "Ana"\n    pos: Point = Point{x: 3, y: 4}\n    bag: [string] = ["sword", "map"]\n'
+        "(jamo)   hero.pos.x: int = 3\n"
+        "(jamo)   There's nothing called nope.x here.\n"
+        "(jamo) 16\nThe program finished with exit code 0.\n"
+    )
+    report("jamo debug shows captured values, and p looks inside structs and arrays", ran.returncode == 0 and clean(ran.stdout) == want, f"{ran.stdout}\n{ran.stderr}\nwanted:\n{want}")
 
 # --- jamo run --trace: each of the program's own functions writes its name as it starts, indented by depth ---
 def test_trace(work):

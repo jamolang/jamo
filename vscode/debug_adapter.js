@@ -1,7 +1,8 @@
 // The Jamo debugger for VS Code. VS Code talks to this over stdin and stdout in its Debug Adapter Protocol; this
 // builds the program with jamo build --debug, runs it, and talks to it over a named pipe, one line at a time:
-// the program says hello, stopped REASON LINE FILE, frame NAME|FILE|LINE ... end and var NAME|TYPE|VALUE ... end,
-// and this says continue, step, next, out, pause, break LINE FILE, clear, frames and vars FRAME.
+// the program says hello, stopped REASON LINE FILE, frame NAME|FILE|LINE ... end and var NAME|TYPE|VALUE ... end
+// (var+ for a struct or array with something inside), and this says continue, step, next, out, pause,
+// break LINE FILE, clear, frames, vars FRAME and children FRAME/NAME/STEP/... to look inside one.
 "use strict";
 const { spawn, execFile } = require("child_process");
 const net = require("net");
@@ -21,6 +22,7 @@ const breakpoints = new Map();  // A file's full path, and its breakpoint lines
 const questions = [];           // Waiting for their answer's end: { lines, done }
 let answer = null;
 let crashText = "";
+let opened = [];                // What each variablesReference means, from 1: a frame's number, or a path inside one
 
 // --- Talking to VS Code ---
 function send(message) {
@@ -99,6 +101,7 @@ function heard(line) {
     } else if (line.startsWith("crash ")) {
         crashText = line.slice(6);
     } else if (line.startsWith("stopped ")) {
+        opened = [];
         const reason = line.split(" ")[1];
         if (reason === "crash") {
             tell("stopped", { reason: "exception", description: "The program crashed", text: crashText, threadId: 1, allThreadsStopped: true });
@@ -130,12 +133,30 @@ function parts(line, count) {
     return out;
 }
 
-async function variables(frame) {
-    const lines = await ask("vars " + frame);
-    return lines.filter(line => line.startsWith("var ")).map(line => {
-        const [name, type, value] = parts(line.slice(4), 3);
-        return { name, type, value, variablesReference: 0 };
+// A number for VS Code to ask about later
+function reference(path) {
+    opened.push(path);
+    return opened.length;
+}
+
+// FRAME for a frame's variables, or FRAME/NAME/STEP/... for what's inside one. An item [3] is the step 3
+async function variables(path) {
+    const lines = await ask(path.includes("/") ? "children " + path : "vars " + path);
+    return lines.filter(line => line.startsWith("var ") || line.startsWith("var+ ")).map(line => {
+        const inside = line.startsWith("var+ ");
+        const [name, type, value] = parts(line.slice(inside ? 5 : 4), 3);
+        const step = /^\[(\d+)\]$/.test(name) ? name.slice(1, -1) : name;
+        return { name, type, value, variablesReference: inside ? reference(path + "/" + step) : 0 };
     });
+}
+
+// hero, hero.pos.x or items[2], in frame
+async function lookUp(frame, expression) {
+    const steps = String(expression).trim().replace(/\[/g, ".").replace(/\]/g, "").split(".").map(step => step.trim());
+    if (steps.some(step => !/^[A-Za-z_0-9]+$/.test(step))) return null;
+    const parent = steps.length === 1 ? String(frame) : frame + "/" + steps.slice(0, -1).join("/");
+    const last = steps[steps.length - 1];
+    return (await variables(parent)).find(variable => variable.name === last || variable.name === "[" + last + "]") || null;
 }
 
 // --- VS Code's requests ---
@@ -173,14 +194,16 @@ async function handle(request) {
             return;
         }
         case "scopes":
-            respond(request, { scopes: [{ name: "Variables", variablesReference: (args.frameId || 0) + 1, expensive: false }] });
+            respond(request, { scopes: [{ name: "Variables", variablesReference: reference(String(args.frameId || 0)), expensive: false }] });
             return;
-        case "variables":
-            respond(request, { variables: await variables((args.variablesReference || 1) - 1) });
+        case "variables": {
+            const path = opened[(args.variablesReference || 1) - 1];
+            respond(request, { variables: path === undefined ? [] : await variables(path) });
             return;
+        }
         case "evaluate": {
-            const found = (await variables(args.frameId || 0)).find(variable => variable.name === String(args.expression).trim());
-            if (found) respond(request, { result: found.value, type: found.type, variablesReference: 0 });
+            const found = await lookUp(args.frameId || 0, args.expression);
+            if (found) respond(request, { result: found.value, type: found.type, variablesReference: found.variablesReference });
             else respond(request, {}, "There's no variable called " + args.expression + " here.");
             return;
         }

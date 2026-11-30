@@ -884,7 +884,7 @@ extern "kernel32.dll" func GetCurrentProcessId(): i32
 const PIPE_DUPLEX_OVERLAPPED = 1073741827
 const IO_PENDING = 997
 const PIPE_CONNECTED = 535
-const DEBUG_HELP = "Commands:\n  c   continue until a breakpoint          n   next line, stepping over calls\n  s   step into a call                     o   out of this function\n  b 12, b enemy.jamo:12   a breakpoint     clear   take every breakpoint away\n  v   the variables here, v 1 one call up  p name  one variable\n  w   where: the calls it's in             q   quit, stopping the program\n  Enter on its own does the last c, n, s or o again\n"
+const DEBUG_HELP = "Commands:\n  c   continue until a breakpoint          n   next line, stepping over calls\n  s   step into a call                     o   out of this function\n  b 12, b enemy.jamo:12   a breakpoint     clear   take every breakpoint away\n  v   the variables here, v 1 one call up  w   where: the calls it's in\n  p name, p hero.hp, p items[2]   one value, and what's inside it\n  q   quit, stopping the program\n  Enter on its own does the last c, n, s or o again\n"
 
 struct DebugLink
     pipe: int
@@ -976,19 +976,78 @@ func debug_source_line(root: string, label: string, line: int): string
     return trim(lines[line - 1])
 end
 
-func debug_show_vars(link: DebugLink, frame: int, only: string)
+# A var or var+ line as its name, type and value, then + if it has something inside
+func debug_var_parts(line: string): [string]
+    var from = 4
+    var inside = ""
+    if starts_with(line, "var+ ")
+        from = 5
+        inside = "+"
+    end
+    var parts = split(slice(line, from, len(line)), "|")
+    if len(parts) < 3
+        return []
+    end
+    var value = parts[2]
+    for i in 3..len(parts)
+        value += "|" + parts[i]
+    end
+    return [parts[0], parts[1], value, inside]
+end
+
+func debug_show_vars(link: DebugLink, frame: int)
     var found = false
     for line in link.ask("vars " + string(frame))
-        var parts = split(slice(line, 4, len(line)), "|")
-        if len(parts) >= 3 and (only == "" or parts[0] == only)
+        var parts = debug_var_parts(line)
+        if len(parts) == 4
             say("  " + parts[0] + ": " + parts[1] + " = " + parts[2] + "\n")
             found = true
         end
     end
-    if not found and only != ""
-        say("  There's no variable called " + only + " here.\n")
-    elif not found
+    if not found
         say("  No variables here.\n")
+    end
+end
+
+# p hero, p hero.pos.x, p items[2]: the value, and what's inside it if it's a struct or an array
+func debug_print(link: DebugLink, wanted: string)
+    var steps = split(replace(replace(wanted, "[", "."), "]", ""), ".")
+    var lines = link.ask("vars 0")
+    var path = "0/" + steps[0]
+    var last = steps[0]
+    if len(steps) > 1
+        path = "0"
+        for i in 0..len(steps) - 1
+            path += "/" + trim(steps[i])
+        end
+        lines = link.ask("children " + path)
+        last = trim(steps[len(steps) - 1])
+        if int_or(last, -1) >= 0
+            last = "[" + last + "]"
+        end
+        path += "/" + trim(steps[len(steps) - 1])
+    end
+    for line in lines
+        var parts = debug_var_parts(line)
+        if len(parts) == 4 and parts[0] == last
+            say("  " + wanted + ": " + parts[1] + " = " + parts[2] + "\n")
+            if parts[3] == "+"
+                for inner in link.ask("children " + path)
+                    var bits = debug_var_parts(inner)
+                    if len(bits) == 4 and bits[0] == "..."
+                        say("    " + bits[2] + "\n")
+                    elif len(bits) == 4
+                        say("    " + bits[0] + ": " + bits[1] + " = " + bits[2] + "\n")
+                    end
+                end
+            end
+            return
+        end
+    end
+    if len(steps) == 1
+        say("  There's no variable called " + wanted + " here.\n")
+    else
+        say("  There's nothing called " + wanted + " here.\n")
     end
 end
 
@@ -1114,9 +1173,9 @@ func debug_program(path: string, inputs: [string]): int
                 link.send("clear")
                 say("  No more breakpoints.\n")
             elif word == "v" or word == "vars"
-                debug_show_vars(link, int_or(rest, 0), "")
+                debug_show_vars(link, int_or(rest, 0))
             elif word == "p" or word == "print"
-                debug_show_vars(link, 0, rest)
+                debug_print(link, rest)
             elif word == "w" or word == "where"
                 var frames = link.ask("frames")
                 for i in 0..len(frames)

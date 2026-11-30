@@ -1,0 +1,21 @@
+struct Point
+    x: int
+    y: int
+end
+
+struct Hero
+    name: string
+    pos: Point
+    bag: [string]
+end
+
+func main()
+    var hero = Hero{name: "Ana", pos: Point{x: 3, y: 4}, bag: ["sword", "map"]}
+    var points = [Point{x: 1, y: 2}, Point{x: 5, y: 6}]
+    var bonus = 10
+    var add = func(n: int): int
+        var total = n + bonus + hero.pos.x
+        return total
+    end
+    print(add(1) + len(points))
+end

@@ -3,11 +3,16 @@
 # jamo debug or VS Code over the named pipe in JAMO_DEBUG_PIPE, one line of text at a time:
 #
 #     program says: hello, stopped REASON LINE FILE, crash MESSAGE, frame NAME|FILE|LINE ... end, var NAME|TYPE|VALUE ... end
-#     debugger says: continue, step, next, out, pause, break LINE FILE, clear, frames, vars FRAME
+#     debugger says: continue, step, next, out, pause, break LINE FILE, clear, frames, vars FRAME, children PATH
+#
+# A struct or array that has something inside comes as var+ instead of var. children FRAME/NAME/STEP/... answers the
+# values inside one, where each STEP is a field's name or an item's number.
 #
 # Each line's info, written by the compiler, is FUNCTION|FILE|NAME:OFFSET:KIND|..., where OFFSET is the variable's
-# place from the frame and KIND is i, f, b or s for int, float, bool and string, eNAME{A,B} for an enum, aKIND for an
-# array, x for a function, and tNAME{FIELD=KIND;...} for a struct. Without JAMO_DEBUG_PIPE it does nothing.
+# place from the frame, or @BLOCK,PLACE for a value a function written in place captured, and KIND is i, f, b or s for
+# int, float, bool and string, eNAME{A,B} for an enum, aKIND for an array, x for a function, and tNAME{FIELD=KIND;...}
+# for a struct. jamo_debug_types(), filled in by the compiler, lists every struct that way, with | between. Without
+# JAMO_DEBUG_PIPE it does nothing.
 
 extern "kernel32.dll" func CreateFileW(name: int, access: i32, share: i32, security: int, how: i32, flags: i32, template: int): int
 extern "kernel32.dll" func ReadFile(file: int, data: int, size: i32, done: int, overlapped: int): bool
@@ -22,6 +27,7 @@ const JAMO_DEBUG_OUT = 3
 const JAMO_DEBUG_LOOK_EVERY = 1000
 const JAMO_DEBUG_MOST_TEXT = 200
 const JAMO_DEBUG_MOST_ITEMS = 10
+const JAMO_DEBUG_MOST_CHILDREN = 100
 
 var jamo_debug_pipe = -2              # -2 not tried yet, -1 not debugging, or the pipe
 var jamo_debug_mode = JAMO_DEBUG_STEP
@@ -33,6 +39,7 @@ var jamo_debug_marks: [bool] = []     # By line number: whether any file has a b
 var jamo_debug_points: [string] = []  # LINE FILE for each breakpoint
 var jamo_debug_count = 0
 var jamo_debug_inbox = ""
+var jamo_debug_layouts: [string] = []  # Every struct's tNAME{FIELD=KIND;...}, once it's needed
 
 # --- Talking over the pipe ---
 
@@ -201,6 +208,8 @@ func jamo_debug_commands()
             jamo_debug_send("end")
         elif len(command) > 5 and slice_debug(command, 0, 5) == "vars "
             jamo_debug_send_vars(number_debug(slice_debug(command, 5, len(command))))
+        elif len(command) > 9 and slice_debug(command, 0, 9) == "children "
+            jamo_debug_send_children(slice_debug(command, 9, len(command)))
         elif len(command) > 6 and slice_debug(command, 0, 6) == "break "
             jamo_debug_add_point(slice_debug(command, 6, len(command)))
         elif command == "clear"
@@ -240,15 +249,139 @@ func jamo_debug_send_vars(frame: int)
     for i in 2..len(parts)
         var bits = split_debug(parts[i], ":")
         if len(bits) >= 3
-            var kind = bits[2]
-            for k in 3..len(bits)
-                kind += ":" + bits[k]
-            end
-            var address = base + signed_debug(bits[1])
-            jamo_debug_send("var " + bits[0] + "|" + jamo_debug_type(kind) + "|" + one_line_debug(jamo_debug_value(address, kind, 0)))
+            jamo_debug_send_one(bits[0], jamo_debug_place(base, bits[1]), jamo_debug_rest(bits))
         end
     end
     jamo_debug_send("end")
+end
+
+# The values inside a struct or array: PATH is FRAME/NAME, then a field's name or an item's number for each step inside
+func jamo_debug_send_children(path: string)
+    var steps = split_debug(path, "/")
+    var depth = len(jamo_debug_frames)
+    var frame = number_debug(steps[0])
+    if len(steps) < 2 or frame < 0 or frame >= depth
+        jamo_debug_send("end")
+        return
+    end
+    var base = jamo_debug_frames[depth - 1 - frame]
+    var parts = split_debug(jamo_debug_infos[depth - 1 - frame], "|")
+    var address = 0
+    var kind = ""
+    for i in 2..len(parts)
+        var bits = split_debug(parts[i], ":")
+        if len(bits) >= 3 and bits[0] == steps[1]
+            address = jamo_debug_place(base, bits[1])
+            kind = jamo_debug_rest(bits)
+        end
+    end
+    var step = 2
+    while step < len(steps) and kind != ""
+        var value = peek_i64(address, 0)
+        var inner = ""
+        if value != 0 and kind[0] == "t"
+            var fields = split_debug(jamo_debug_fields(kind), ";")
+            for f in 0..len(fields)
+                var field = split_debug(fields[f], "=")
+                if len(field) == 2 and field[0] == steps[step]
+                    address = value + f * 8
+                    inner = field[1]
+                end
+            end
+        elif value != 0 and kind[0] == "a"
+            var at = number_debug(steps[step])
+            if at >= 0 and at < peek_i64(value, 0)
+                address = peek_i64(value, 16) + at * 8
+                inner = slice_debug(kind, 1, len(kind))
+            end
+        end
+        kind = inner
+        step += 1
+    end
+    if kind != ""
+        var value = peek_i64(address, 0)
+        if value != 0 and kind[0] == "t"
+            var fields = split_debug(jamo_debug_fields(kind), ";")
+            for f in 0..len(fields)
+                var field = split_debug(fields[f], "=")
+                if len(field) == 2
+                    jamo_debug_send_one(field[0], value + f * 8, field[1])
+                end
+            end
+        elif value != 0 and kind[0] == "a"
+            var count = peek_i64(value, 0)
+            var items = peek_i64(value, 16)
+            for at in 0..count
+                if at == JAMO_DEBUG_MOST_CHILDREN
+                    jamo_debug_send("var ...||" + string(count - at) + " more items")
+                    break
+                end
+                jamo_debug_send_one("[" + string(at) + "]", items + at * 8, slice_debug(kind, 1, len(kind)))
+            end
+        end
+    end
+    jamo_debug_send("end")
+end
+
+func jamo_debug_send_one(name: string, address: int, kind: string)
+    var mark = "var "
+    if jamo_debug_can_open(address, kind)
+        mark = "var+ "
+    end
+    jamo_debug_send(mark + name + "|" + jamo_debug_type(kind) + "|" + one_line_debug(jamo_debug_value(address, kind, 0)))
+end
+
+# Whether a value has something inside to look at: a struct with fields, or an array with items
+func jamo_debug_can_open(address: int, kind: string): bool
+    if len(kind) == 0
+        return false
+    end
+    var value = peek_i64(address, 0)
+    if kind[0] == "t"
+        return value != 0 and jamo_debug_fields(kind) != ""
+    elif kind[0] == "a"
+        return value != 0 and peek_i64(value, 0) > 0
+    end
+    return false
+end
+
+# Where a variable's value is: OFFSET from its frame, or @BLOCK,PLACE for a value a function written in place
+# captured, which sits in the block that is that function's first input
+func jamo_debug_place(base: int, offset: string): int
+    if len(offset) > 0 and offset[0] == "@"
+        var bits = split_debug(slice_debug(offset, 1, len(offset)), ",")
+        if len(bits) == 2
+            return peek_i64(base + signed_debug(bits[0]), 0) + number_debug(bits[1])
+        end
+    end
+    return base + signed_debug(offset)
+end
+
+# The kind at the end of NAME:OFFSET:KIND
+func jamo_debug_rest(bits: [string]): string
+    var kind = bits[2]
+    for k in 3..len(bits)
+        kind += ":" + bits[k]
+    end
+    return kind
+end
+
+# A struct's fields, FIELD=KIND;..., from its kind, or from the compiler's list of every struct
+func jamo_debug_fields(kind: string): string
+    var inside = jamo_debug_kind_inside(kind)
+    if inside != ""
+        return inside
+    end
+    if len(jamo_debug_layouts) == 0
+        jamo_debug_layouts = split_debug(jamo_debug_types(), "|")
+    end
+    var name = jamo_debug_kind_name(kind)
+    for layout in jamo_debug_layouts
+        if jamo_debug_kind_name(layout) == name
+            return jamo_debug_kind_inside(layout)
+        end
+    end
+    return ""
 end
 
 # --- Values ---
@@ -334,6 +467,9 @@ func jamo_debug_value(address: int, kind: string, depth: int): string
             return "[]"
         end
         var count = peek_i64(array, 0)
+        if count == 0
+            return "[]"
+        end
         if depth > 0
             return "[" + string(count) + " items]"
         end
@@ -356,7 +492,7 @@ func jamo_debug_value(address: int, kind: string, depth: int): string
         if item == 0 or depth > 0
             return name
         end
-        var fields = split_debug(jamo_debug_kind_inside(kind), ";")
+        var fields = split_debug(jamo_debug_fields(kind), ";")
         var out = name + "{"
         for i in 0..len(fields)
             var field = split_debug(fields[i], "=")

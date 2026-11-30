@@ -138,6 +138,7 @@ public:
             }
         }
         if (setup) check_setup_order();
+        fill_debug_type_tables();
     }
 
     // --- Variables outside functions ---
@@ -1729,9 +1730,17 @@ private:
     }
 
     Type check_call(Expr& expr) {
+        if (expr.name == "jamo_debug_types" && expr.inputs.empty()) {
+            // --debug: becomes the text of every struct's fields, once all of them are known
+            expr.kind = ExprKind::String;
+            expr.text.clear();
+            debug_type_tables.push_back(&expr);
+            return Type::String;
+        }
         if (const Variable* local = find_variable(expr.name); !local || local->slot <= FIRST_GLOBAL_SLOT) expr.name = own_name(expr.name, expr.spot.file);
         if (expr.name == "jamo_debug_line" && expr.inputs.size() == 3 && expr.inputs[1]->kind == ExprKind::String && expr.inputs[1]->text.empty()) {
             expr.inputs[1]->text = debug_info(expr.spot);
+            if (!lambdas.empty()) lambdas.back().hooks.push_back(expr.inputs[1].get());
         }
         if (const Variable* variable = find_variable(expr.name); variable && program.types.is_function(variable->type) && expr.type_args.empty()) {
             auto callee = std::make_unique<Expr>();
@@ -1983,6 +1992,32 @@ private:
         return out;
     }
 
+    // A function written in place reads its captured values from its block, its first input: each line inside it
+    // lists them too, as NAME:@BLOCK,PLACE:KIND, unless a variable of its own has that name
+    void add_debug_captures(Expr& hook, const Function& function) {
+        if (hook.text.empty()) return;
+        const int block = 16 + (static_cast<int>(function.inputs.size()) - 1) * 8;
+        const std::vector<std::string>& captured = lambdas.back().captured;
+        for (size_t i = 0; i < captured.size(); i++) {
+            if (hook.text.find("|" + captured[i] + ":") != std::string::npos) continue;
+            const auto found = scopes.front().find(captured[i]);
+            if (found == scopes.front().end()) continue;
+            hook.text += "|" + captured[i] + ":@" + std::to_string(block) + "," + std::to_string((i + 1) * 8) + ":" + debug_kind(found->second.type, true);
+        }
+    }
+
+    // Every struct as tNAME{FIELD=KIND;...}, with | between, so the debugger can look inside any of them
+    void fill_debug_type_tables() {
+        if (debug_type_tables.empty()) return;
+        std::string table;
+        for (size_t i = 0; i < program.types.count(); i++) {
+            const Type type = TypeTable::at(i);
+            if (!program.types.is_struct(type)) continue;
+            table += (table.empty() ? "" : "|") + debug_kind(type, true);
+        }
+        for (Expr* expr : debug_type_tables) expr->text = table;
+    }
+
     // i, f, b, s, x for a function, aKIND for an array, eNAME{A,B} for an enum, tNAME{FIELD=KIND;...} for a struct
     std::string debug_kind(Type type, bool with_fields) const {
         if (type == Type::Int) return "i";
@@ -2183,9 +2218,11 @@ private:
         int next_slot = 0;
         int loops_open = 0;
         std::vector<std::string> captured;
+        std::vector<Expr*> hooks;  // --debug: the info of each line inside, which gets the captured values at the end
     };
     std::vector<LambdaFrame> lambdas;
     int lambda_count = 0;
+    std::vector<Expr*> debug_type_tables;  // Each jamo_debug_types() in the debugger library
 
     // The scopes of function written in place number level: the ones being checked, or those put aside by the one inside it
     std::vector<std::map<std::string, Variable>>& scopes_of(size_t level) { return level + 1 == lambdas.size() ? scopes : lambdas[level + 1].scopes; }
@@ -2286,6 +2323,7 @@ private:
     // Puts the scopes around the function back, reads its captured values there, and gives it to the program
     Type finish_lambda(Expr& expr, std::unique_ptr<Function> function, Type answer) {
         function->slot_count = next_slot;
+        for (Expr* hook : lambdas.back().hooks) add_debug_captures(*hook, *function);
         const std::vector<std::string> captured = lambdas.back().captured;
         scopes = std::move(lambdas.back().scopes);
         current = lambdas.back().current;

@@ -131,6 +131,10 @@ public:
         }
     }
 
+    // Every type in the table, for going through them all
+    size_t count() const { return entries.size(); }
+    static Type at(size_t index) { return custom(index); }
+
 private:
     struct Entry {
         bool is_array = false;
