@@ -1045,6 +1045,8 @@ func debug_program(path: string, inputs: [string]): int
         if not starts_with(event_line, "stopped ")
             if starts_with(event_line, "error ")
                 say(slice(event_line, 6, len(event_line)) + "\n")
+            elif starts_with(event_line, "crash ")
+                say("The program crashed: " + slice(event_line, 6, len(event_line)) + "\n")
             end
             continue
         end
@@ -1056,6 +1058,8 @@ func debug_program(path: string, inputs: [string]): int
             why = " (breakpoint)"
         elif parts[1] == "pause"
             why = " (paused)"
+        elif parts[1] == "crash"
+            why = " (the crash). Look around, then c, n, s or o lets it end"
         end
         say("Stopped at " + label + " line " + string(line) + why + "\n")
         var text = debug_source_line(root, label, line)

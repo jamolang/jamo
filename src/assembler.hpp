@@ -17,6 +17,7 @@ enum class DataRef {
     TryFrame,  // The newest open try's record, or 0
     GetConsoleMode, WriteConsoleW,  // For printing to a console in any language
     ReadConsoleW, WideCharToMultiByte,  // and typing into one
+    CrashHook,  // In a --debug build, jamo_debug_crash, which run_error calls before showing an error nothing caught
 };
 
 // A 4-byte gap in the code, to be filled with the distance from the end of the gap to the thing

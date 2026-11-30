@@ -20,6 +20,7 @@ let stopOnEntry = false;
 const breakpoints = new Map();  // A file's full path, and its breakpoint lines
 const questions = [];           // Waiting for their answer's end: { lines, done }
 let answer = null;
+let crashText = "";
 
 // --- Talking to VS Code ---
 function send(message) {
@@ -95,8 +96,14 @@ function heard(line) {
         connected = true;
         sendBreakpoints();
         maybeStart();
+    } else if (line.startsWith("crash ")) {
+        crashText = line.slice(6);
     } else if (line.startsWith("stopped ")) {
         const reason = line.split(" ")[1];
+        if (reason === "crash") {
+            tell("stopped", { reason: "exception", description: "The program crashed", text: crashText, threadId: 1, allThreadsStopped: true });
+            return;
+        }
         tell("stopped", { reason: reason === "breakpoint" ? "breakpoint" : reason === "pause" ? "pause" : started ? "step" : "entry", threadId: 1, allThreadsStopped: true });
     } else if (line.startsWith("error ")) {
         output(line.slice(6) + "\n", "stderr");

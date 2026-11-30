@@ -1,0 +1,15 @@
+func helper(n: int): int
+    var bigger = n + 1
+    return bigger
+end
+
+func risky(items: [int], at: int): int
+    var total = 10
+    return helper(at) + items[at] + total
+end
+
+func main()
+    var items = [1, 2, 3]
+    var where = 5
+    print(risky(items, where))
+end

@@ -518,6 +518,29 @@ def test_debugger(work):
     ran = run([str(CPP_JAMO), "debug", "dbg.jamo"], cwd=folder)
     report("the C++ backup says to use jamo.exe for jamo debug", ran.returncode == 1 and "Use jamo.exe" in ran.stderr, ran.stderr)
 
+    # A crash nothing catches stops the debugger on the crashing line, even right after a call has returned, with the
+    # calls and variables as they were. Going on lets the usual error show
+    shutil.copy(ROOT / "tests" / "debug" / "crash.jamo", folder / "crash.jamo")
+    ran = subprocess.run([str(JAMO), "debug", "crash.jamo"], cwd=folder, input="c\nw\nv\nc\n", capture_output=True, text=True, timeout=60, encoding="utf-8")
+    want = (
+        "Debugging crash.jamo. It stops at its first line. Type help for the commands.\n"
+        "Stopped at crash.jamo line 12\n  12 | var items = [1, 2, 3]\n"
+        "(jamo) The program crashed: index 5 is outside this array, which has 3 items\n"
+        "Stopped at crash.jamo line 8 (the crash). Look around, then c, n, s or o lets it end\n  8 | return helper(at) + items[at] + total\n"
+        "(jamo)   0  risky  crash.jamo line 8\n  1  main  crash.jamo line 14\n"
+        "(jamo)   at: int = 5\n  items: [int] = [1, 2, 3]\n  total: int = 10\n"
+        "(jamo) The program finished with exit code 1.\n"
+    )
+    error = "crash.jamo line 8: Error: index 5 is outside this array, which has 3 items\n    called from main, crash.jamo line 14\n"
+    report("jamo debug stops on a crash, then lets the usual error show", ran.returncode == 1 and clean(ran.stdout) == want and clean(ran.stderr) == error,
+           f"{ran.returncode}\n{ran.stdout}\n{ran.stderr}\nwanted:\n{want}{error}")
+    shutil.copy(ROOT / "tests" / "debug" / "caught.jamo", folder / "caught.jamo")
+    ran = subprocess.run([str(JAMO), "debug", "caught.jamo"], cwd=folder, input="c\n", capture_output=True, text=True, timeout=60, encoding="utf-8")
+    report("jamo debug doesn't stop on a run error a try catches", ran.returncode == 0 and "crashed" not in ran.stdout and "caught it\nstill going\n" in clean(ran.stdout), ran.stdout)
+    built = run([str(JAMO), "build", "--debug", "crash.jamo"], cwd=folder)
+    alone = run([str(folder / "crash.exe")], cwd=folder)
+    report("a debug build that crashes with no debugger shows the usual error", built.returncode == 0 and alone.returncode == 1 and clean(alone.stderr) == error, alone.stderr)
+
     node = shutil.which("node")
     if not node:
         report("node is here for the VS Code debugger check", False, "node wasn't found")
@@ -539,6 +562,10 @@ def test_debugger(work):
         'program printed: "6\\n6\\n"\n'
     )
     report("the VS Code debugger stops, shows calls and variables, steps and finishes", ran.returncode == 0 and clean(ran.stdout) == want, f"{ran.stdout}\n{ran.stderr}\nwanted:\n{want}")
+    shutil.copy(ROOT / "tests" / "debug" / "crash.jamo", folder / "crash.jamo")
+    ran = run([node, str(ROOT / "tests" / "debug" / "vscode_crash.js"), str(ROOT / "vscode" / "debug_adapter.js"), str(folder / "crash.jamo"), str(JAMO)], cwd=folder)
+    want = "stopped: exception | index 5 is outside this array, which has 3 items\ntop: risky line 8\nexited: 1\n"
+    report("the VS Code debugger stops on a crash as an exception, with its message", ran.returncode == 0 and clean(ran.stdout) == want, f"{ran.stdout}\n{ran.stderr}")
 
 # --- jamo run --trace: each of the program's own functions writes its name as it starts, indented by depth ---
 def test_trace(work):

@@ -2032,6 +2032,8 @@ Stopped at game.jamo line 14 (breakpoint)
 
 In VS Code with the Jamo extension, it's even easier: click left of a line number to put a red breakpoint dot there, then press F5. The program stops on that line, the variables show on the left, and the buttons at the top step and continue.
 
+If the program crashes while you're debugging, it stops on the crashing line first, with the calls and variables just as they were, so you can see what went wrong. In VS Code it shows as an exception. Going on lets the error show and the program end, the same as always. A crash that a `try` catches doesn't stop it.
+
 A program built for the debugger runs a little slower, but only while you're debugging. `jamo build` and `jamo run` work as before.
 
 ## What Jamo can't do yet

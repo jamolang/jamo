@@ -4,6 +4,7 @@ What changed in each version of Jamo.
 
 ## Not released yet
 
+- The debugger stops on a crash: on the crashing line, with the calls and variables as they were, before the error is shown. VS Code shows it as an exception with the message. Crashes a `try` catches don't stop it.
 - A function written straight into a variable, a struct field or an assignment, like `var jump = func(...)`, shows by that name in the debugger, `--trace` and a run error's list of calls, where it used to show as `(lambda 1)`.
 
 ## 0.7.0

@@ -125,6 +125,10 @@ private:
         out.add_rsp(40);
         out.mov_rax_number(cleaner_mode);
         out.call(runtime.cleaner_start);
+        if (function_labels.count("jamo_debug_crash")) {
+            out.lea_rax_label(function_labels.at("jamo_debug_crash"));
+            out.store_rax_data(DataRef::CrashHook);
+        }
         if (function_labels.count(SETUP_NAME)) {
             // The variables outside functions go on the stack below the cleaner's starting point, so it
             // looks at them like any other value in use. They start as zeros, then the setup gives them their values.

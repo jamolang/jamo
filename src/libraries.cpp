@@ -2619,7 +2619,7 @@ end
 # files, jamo_debug_line keeps track of the calls, checks breakpoints and stepping, and when it stops, talks to
 # jamo debug or VS Code over the named pipe in JAMO_DEBUG_PIPE, one line of text at a time:
 #
-#     program says: hello, stopped REASON LINE FILE, frame NAME|FILE|LINE ... end, var NAME|TYPE|VALUE ... end
+#     program says: hello, stopped REASON LINE FILE, crash MESSAGE, frame NAME|FILE|LINE ... end, var NAME|TYPE|VALUE ... end
 #     debugger says: continue, step, next, out, pause, break LINE FILE, clear, frames, vars FRAME
 #
 # Each line's info, written by the compiler, is FUNCTION|FILE|NAME:OFFSET:KIND|..., where OFFSET is the variable's
@@ -2987,6 +2987,43 @@ func jamo_debug_value(address: int, kind: string, depth: int): string
         return out + "}"
     end
     return "?"
+end
+
+# --- A crash ---
+
+# run_error calls this, through the CrashHook data place, when a run error isn't caught: the debugger stops on the
+# crashing line, with the calls and variables as they were. Going on from here lets the error show and the program end
+func jamo_debug_crash(message: string, line: int)
+    if jamo_debug_pipe < 0
+        return
+    end
+    # The crash happened in the deepest call still running: walk up the frames from here until one is a known call
+    var frame = peek_i64(jamo_frame(), 0)
+    var steps = 0
+    var found = -1
+    while frame != 0 and steps < 64 and found < 0
+        for i in 0..len(jamo_debug_frames)
+            if jamo_debug_frames[i] == frame
+                found = i
+            end
+        end
+        if found < 0
+            frame = peek_i64(frame, 0)
+        end
+        steps += 1
+    end
+    if found < 0
+        return
+    end
+    while len(jamo_debug_frames) > found + 1
+        jamo_debug_frames.pop()
+        jamo_debug_infos.pop()
+        jamo_debug_lines.pop()
+    end
+    jamo_debug_lines[found] = line
+    jamo_debug_send("crash " + one_line_debug(message))
+    jamo_debug_send("stopped crash " + string(line) + " " + split_debug(jamo_debug_infos[found], "|")[1])
+    jamo_debug_commands()
 end
 
 # --- Each line ---

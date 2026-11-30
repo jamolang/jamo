@@ -1,0 +1,9 @@
+func main()
+    var items = [1]
+    try
+        print(items[3])
+    catch
+        print("caught it")
+    end
+    print("still going")
+end

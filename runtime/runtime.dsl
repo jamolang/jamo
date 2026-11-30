@@ -341,6 +341,26 @@ different:
     push qword ptr [rdx+24]
     ret
 not_caught:
+    mov rbx, rax
+    ! out.lea_data(RCX, DataRef::CrashHook);
+    mov r11, qword ptr [rcx]
+    test r11, r11
+    je no_hook
+    mov qword ptr [rcx], 0
+    ! out.load_rax_data(DataRef::CurrentLine);
+    push rax
+    push rbx
+    push rbx
+    mov eax, eax
+    push rax
+    ! out.call_r11();
+    add rsp, 16
+    pop rbx
+    pop rax
+    ! out.lea_data(RCX, DataRef::CurrentLine);
+    mov qword ptr [rcx], rax
+no_hook:
+    mov rax, rbx
     jmp stop_with_error
 
 @ stop_with_error rax = the message. Shows the file and line, then stops with exit code 1, even with a try open

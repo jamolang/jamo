@@ -45,6 +45,7 @@ const DATA_GET_CONSOLE_MODE = 27
 const DATA_WRITE_CONSOLE_W = 28
 const DATA_READ_CONSOLE_W = 29
 const DATA_WIDE_CHAR_TO_MULTI_BYTE = 30
+const DATA_CRASH_HOOK = 31       # In a --debug build, jamo_debug_crash, which run_error calls before showing an error nothing caught
 
 # Which entry in the program's string table holds each fixed text the runtime uses
 struct RuntimeText

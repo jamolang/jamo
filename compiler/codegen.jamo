@@ -227,6 +227,10 @@ func Generator.write_startup()
     out.add_rsp(40)
     out.mov_rax_number(self.cleaner_mode)
     out.call(self.rt[R_CLEANER_START])
+    if self.function_labels.has("jamo_debug_crash")
+        out.lea_rax_label(self.function_labels.get("jamo_debug_crash"))
+        out.store_rax_data(DATA_CRASH_HOOK)
+    end
     if self.function_labels.has(SETUP_NAME)
         # The variables outside functions go on the stack below the cleaner's starting point, so it
         # looks at them like any other value in use. They start as zeros, then the setup gives them their values.

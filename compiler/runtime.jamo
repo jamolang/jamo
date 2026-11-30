@@ -481,6 +481,7 @@ end
 # rax = the message. With a try open, goes back to that try's rbp and rsp and jumps to its catch with the message still in rax, making the try around it the newest. Otherwise shows the file and line, then stops with exit code 1
 func write_rt_run_error(out: Assembler, rt: [int], text: RuntimeText)
     var at_not_caught = out.new_label()
+    var at_no_hook = out.new_label()
     out.place(rt[R_RUN_ERROR])
     out.lea_data(REG_RCX, DATA_TRY_FRAME, 0)
     out.hex("488b11")  # mov rdx, qword ptr [rcx]
@@ -493,6 +494,26 @@ func write_rt_run_error(out: Assembler, rt: [int], text: RuntimeText)
     out.hex("ff7218")  # push qword ptr [rdx+24]
     out.hex("c3")  # ret
     out.place(at_not_caught)
+    out.hex("4889c3")  # mov rbx, rax
+    out.lea_data(REG_RCX, DATA_CRASH_HOOK, 0)
+    out.hex("4c8b19")  # mov r11, qword ptr [rcx]
+    out.hex("4d85db")  # test r11, r11
+    out.jump_if_equal(at_no_hook)
+    out.hex("48c70100000000")  # mov qword ptr [rcx], 0
+    out.load_rax_data(DATA_CURRENT_LINE)
+    out.hex("50")  # push rax
+    out.hex("53")  # push rbx
+    out.hex("53")  # push rbx
+    out.hex("89c0")  # mov eax, eax
+    out.hex("50")  # push rax
+    out.call_r11()
+    out.hex("4883c410")  # add rsp, 16
+    out.hex("5b")  # pop rbx
+    out.hex("58")  # pop rax
+    out.lea_data(REG_RCX, DATA_CURRENT_LINE, 0)
+    out.hex("488901")  # mov qword ptr [rcx], rax
+    out.place(at_no_hook)
+    out.hex("4889d8")  # mov rax, rbx
     out.jump(rt[R_STOP_WITH_ERROR])
 end
 

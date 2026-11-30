@@ -414,6 +414,7 @@ void write_file_name_of(Assembler& out, const Runtime& runtime, const RuntimeTex
 void write_run_error(Assembler& out, const Runtime& runtime, const RuntimeText& text) {
     (void)text;
     const Label not_caught = out.new_label();
+    const Label no_hook = out.new_label();
     out.place(runtime.run_error);
     out.lea_data(RCX, DataRef::TryFrame);
     out.bytes({0x48, 0x8B, 0x11});  // mov rdx, qword ptr [rcx]
@@ -426,6 +427,26 @@ void write_run_error(Assembler& out, const Runtime& runtime, const RuntimeText& 
     out.bytes({0xFF, 0x72, 0x18});  // push qword ptr [rdx+24]
     out.bytes({0xC3});  // ret
     out.place(not_caught);
+    out.bytes({0x48, 0x89, 0xC3});  // mov rbx, rax
+    out.lea_data(RCX, DataRef::CrashHook);
+    out.bytes({0x4C, 0x8B, 0x19});  // mov r11, qword ptr [rcx]
+    out.bytes({0x4D, 0x85, 0xDB});  // test r11, r11
+    out.jump_if_equal(no_hook);
+    out.bytes({0x48, 0xC7, 0x01, 0x00, 0x00, 0x00, 0x00});  // mov qword ptr [rcx], 0
+    out.load_rax_data(DataRef::CurrentLine);
+    out.bytes({0x50});  // push rax
+    out.bytes({0x53});  // push rbx
+    out.bytes({0x53});  // push rbx
+    out.bytes({0x89, 0xC0});  // mov eax, eax
+    out.bytes({0x50});  // push rax
+    out.call_r11();
+    out.bytes({0x48, 0x83, 0xC4, 0x10});  // add rsp, 16
+    out.bytes({0x5B});  // pop rbx
+    out.bytes({0x58});  // pop rax
+    out.lea_data(RCX, DataRef::CurrentLine);
+    out.bytes({0x48, 0x89, 0x01});  // mov qword ptr [rcx], rax
+    out.place(no_hook);
+    out.bytes({0x48, 0x89, 0xD8});  // mov rax, rbx
     out.jump(runtime.stop_with_error);
 }
 
