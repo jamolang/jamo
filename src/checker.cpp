@@ -177,6 +177,7 @@ public:
             user = SETUP_NAME + std::to_string(i);
             setting_up = static_cast<int>(i);
             if (stmt.has_type) check_type_exists(stmt.declared_type, stmt.name_spot);
+            name_function(*stmt.value, stmt.name);
             Type type = check_wanting(*stmt.value, stmt.has_type ? stmt.declared_type : Type::Nothing);
             if (type == Type::Nothing) {
                 errors.add(stmt.value->spot, "This doesn't give back a value, so it can't go in a variable.");
@@ -955,6 +956,7 @@ private:
     void check_var(Stmt& stmt) {
         if (stmt.has_type) check_type_exists(stmt.declared_type, stmt.name_spot);
         // The value comes first, so var x = x means an outer x, or a mistake
+        name_function(*stmt.value, stmt.name);
         Type type = check_wanting(*stmt.value, stmt.has_type ? stmt.declared_type : Type::Nothing);
         if (type == Type::Nothing) {
             errors.add(stmt.value->spot, "This doesn't give back a value, so it can't go in a variable.");
@@ -1091,6 +1093,7 @@ private:
         }
         if (const Variable* local = find_variable(stmt.name); !local || local->slot <= FIRST_GLOBAL_SLOT) stmt.name = own_name(stmt.name, stmt.name_spot.file);
         const Variable* variable = find_variable(stmt.name);
+        name_function(*stmt.value, stmt.name);
         const Type type = check_wanting(*stmt.value, variable ? variable->type : Type::Nothing);
         if (!variable && constants.count(stmt.name)) {
             errors.add(stmt.name_spot, stmt.name + " is a constant, so it can't be changed.");
@@ -1151,6 +1154,7 @@ private:
             }
         }
         const Type wanted = check_expression(*stmt.target);
+        if (stmt.target->kind == ExprKind::Field) name_function(*stmt.value, stmt.target->name);
         const Type type = check_wanting(*stmt.value, wanted);
         if (stmt.target->kind == ExprKind::Index && stmt.target->left->type == Type::String) {
             errors.add(stmt.target->spot, "Strings can't be changed in place.", "Build a new string with + instead.");
@@ -1567,6 +1571,7 @@ private:
             const StructField& field = fields[static_cast<size_t>(number)];
             if (given[static_cast<size_t>(number)]) errors.add(expr.field_spots[i], "This sets " + field.name + " twice.");
             given[static_cast<size_t>(number)] = true;
+            name_function(*expr.inputs[i], field.name);
             const Type value = check_wanting(*expr.inputs[i], field.type);
             if (value == Type::Nothing) {
                 errors.add(expr.inputs[i]->spot, "This doesn't give back a value, so it can't go in a field.");
@@ -1950,6 +1955,11 @@ private:
         const std::string through = alias_hint(name, spot.file);
         const std::string close = through.empty() ? closest(name, options) : through;
         errors.add(spot, "nothing has this name: " + name, close.empty() ? fallback : "Did you mean " + close + "?");
+    }
+
+    // A function written straight into a variable or field is named after it, so it shows as jump, not (lambda 1)
+    static void name_function(Expr& value, const std::string& name) {
+        if (value.kind == ExprKind::Lambda && value.name.empty() && !name.empty()) value.name = name;
     }
 
     // --- --debug ---

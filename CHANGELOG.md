@@ -2,6 +2,10 @@
 
 What changed in each version of Jamo.
 
+## Not released yet
+
+- A function written straight into a variable, a struct field or an assignment, like `var jump = func(...)`, shows by that name in the debugger, `--trace` and a run error's list of calls, where it used to show as `(lambda 1)`.
+
 ## 0.7.0
 
 - **A debugger.** `jamo debug game.jamo` stops at breakpoints, steps line by line, into calls and out of them, and shows the calls the program is in and every variable, including what's inside structs, arrays and enums. In VS Code, click by a line number and press F5 for the same thing with the variables panel and step buttons. A program built with `--debug` runs a little slower, only while debugging.

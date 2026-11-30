@@ -430,6 +430,7 @@ func Checker.check_setup(setup: Function)
         if s.has_type
             wanted = s.declared_type
         end
+        self.name_function(s.value, s.name)
         var type = self.check_wanting(s.value, wanted)
         if type == TYPE_NOTHING
             self.add_at(self.ex(s.value), "This doesn't give back a value, so it can't go in a variable.", "")
@@ -1641,6 +1642,7 @@ func Checker.check_var(s: Stmt)
     if s.has_type
         wanted = s.declared_type
     end
+    self.name_function(s.value, s.name)
     var type = self.check_wanting(s.value, wanted)
     if type == TYPE_NOTHING
         self.add_at(self.ex(s.value), "This doesn't give back a value, so it can't go in a variable.", "")
@@ -1814,6 +1816,7 @@ func Checker.check_assign(s: Stmt)
     if found.slot != -1
         wanted = found.type
     end
+    self.name_function(s.value, s.name)
     var type = self.check_wanting(s.value, wanted)
     if found.slot == -1 and self.constants.has(s.name)
         self.add(s.name_line, s.name_column, s.name_length, s.file, s.name + " is a constant, so it can't be changed.", "")
@@ -1884,6 +1887,9 @@ func Checker.check_assign_to_target(s: Stmt)
         end
     end
     var wanted = self.check_expression(s.target)
+    if self.ex(s.target).kind == EX_FIELD
+        self.name_function(s.value, self.ex(s.target).name)
+    end
     var type = self.check_wanting(s.value, wanted)
     var target = self.ex(s.target)
     if target.kind == EX_INDEX and self.ex(target.left).type == TYPE_STRING
@@ -2417,6 +2423,7 @@ func Checker.check_struct_fields(place: int, type: int): int
             self.add(e.field_lines[i], e.field_columns[i], e.field_lengths[i], e.file, "This sets " + field.name + " twice.", "")
         end
         given[number] = true
+        self.name_function(e.inputs[i], field.name)
         var value = self.check_wanting(e.inputs[i], field.type)
         if value == TYPE_NOTHING
             self.add_at(self.ex(e.inputs[i]), "This doesn't give back a value, so it can't go in a field.", "")
@@ -3106,6 +3113,14 @@ func Checker.report_unknown_name(name: string, line: int, column: int, length: i
         close = closest(name, options)
     end
     self.add(line, column, length, file, "nothing has this name: " + name, did_you_mean(close, fallback))
+end
+
+# A function written straight into a variable or field is named after it, so it shows as jump, not (lambda 1)
+func Checker.name_function(place: int, name: string)
+    var value = self.ex(place)
+    if value.kind == EX_LAMBDA and value.name == "" and name != ""
+        value.name = name
+    end
 end
 
 # --- --debug ---

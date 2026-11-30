@@ -545,7 +545,7 @@ def test_trace(work):
     folder = work / "trace"
     folder.mkdir()
     (folder / "t.jamo").write_text('use "text.jamo"\n\nvar start = setup_value()\n\nfunc setup_value(): int\n    return 1\nend\n\nfunc leaf(n: int): int\n    return n + 1\nend\n\nfunc middle(n: int): int\n    return leaf(n) + leaf(n)\nend\n\nfunc main()\n    print(middle(start))\n    var twice = func(x: int): int => leaf(x) * 2\n    print(twice(3))\n    func bump(n: int): int\n        return leaf(n) + 10\n    end\n    print(bump(1))\n    print(upper("done"))\nend\n', encoding="utf-8")
-    want = "(setting up the variables outside functions)\n  setup_value\nmain\n  middle\n    leaf\n    leaf\n  (lambda 1)\n    leaf\n  bump\n    leaf\n"
+    want = "(setting up the variables outside functions)\n  setup_value\nmain\n  middle\n    leaf\n    leaf\n  twice\n    leaf\n  bump\n    leaf\n"
     for compiler in (JAMO, CPP_JAMO):
         ran = run([str(compiler), "run", "--trace", str(folder / "t.jamo")], cwd=folder)
         report(f"--trace shows the program's own functions, indented, from {compiler.name}", ran.returncode == 0 and clean(ran.stderr) == want and clean(ran.stdout) == "4\n8\n12\nDONE\n", ran.stdout + ran.stderr)
@@ -557,6 +557,13 @@ def test_trace(work):
         report(f"a run error in a function inside a function, from {compiler.name}", ran.returncode == 1 and clean(ran.stderr) == want, ran.stderr)
     plain = run([str(JAMO), "run", str(folder / "t.jamo")], cwd=folder)
     report("without --trace nothing extra is written", plain.returncode == 0 and plain.stderr == "", plain.stderr)
+    # A function written straight into a variable, a struct field or an assignment is shown by that name
+    shutil.copy(ROOT / "tests" / "debug" / "function_names.jamo", folder / "names.jamo")
+    want = ("(setting up the variables outside functions)\nmain\n  jump\n  move\n  later\n  global_step\n  make\n  (lambda 2)\n  move\n"
+            "names.jamo line 19: Error: division by zero\n    called from main, names.jamo line 23\n")
+    for compiler in (JAMO, CPP_JAMO):
+        ran = run([str(compiler), "run", "--trace", str(folder / "names.jamo")], cwd=folder)
+        report(f"--trace names a function by the variable or field it's stored in, from {compiler.name}", ran.returncode == 1 and clean(ran.stderr) == want and clean(ran.stdout) == "20\n", ran.stdout + ran.stderr)
 
 
 # --- jamo fmt: a messy program comes out the way tests/fmt/messy.tidy was written by hand, a second run changes
