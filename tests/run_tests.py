@@ -389,6 +389,84 @@ def test_warnings_and_calls(work):
     report("a very long chain of calls gets cut short", result.returncode == 1 and clean(result.stderr) == want, f"{result.returncode}\n{result.stderr}")
 
 
+# --- The VS Code extension's Find All References and Rename, without VS Code ---
+REFS_QUERY = r"""
+const path = require("path"); const fs = require("fs");
+const ext = require(process.argv[2]);
+const names = ["enemies.jamo", "main.jamo", "other.jamo"];
+const load = () => new Map(names.map((f) => [path.resolve(f), fs.readFileSync(f, "utf8")]));
+function find(files, file, line, word) {
+  const full = path.resolve(file); const text = files.get(full).split(/\r?\n/)[line];
+  const found = ext.word_at(text, text.indexOf(word));
+  const items = ext.gather(full, (f) => files.get(path.resolve(f)) ?? (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null));
+  return { item: ext.find_definitions(items, found.word, full, line, found.after_dot)[0], items };
+}
+function places(file, line, word) {
+  const files = load(); const { item } = find(files, file, line, word);
+  return ext.find_references(item, files).map((r) => `${path.basename(r.file)}:${r.line + 1}:${r.column + 1}`).join(" ");
+}
+function rename(file, line, word, new_name) {
+  const files = load(); const { item } = find(files, file, line, word);
+  const refs = ext.find_references(item, files);
+  for (const f of new Set(refs.map((r) => r.file))) {
+    const lines = files.get(f).split("\n");
+    for (const r of refs.filter((r) => r.file === f).sort((a, b) => b.line - a.line || b.column - a.column)) {
+      lines[r.line] = lines[r.line].slice(0, r.column) + new_name + lines[r.line].slice(r.column + r.length);
+    }
+    fs.writeFileSync(f, lines.join("\n"));
+  }
+}
+const out = [];
+out.push(places("main.jamo", 4, "spawn"), places("main.jamo", 7, "hp"), places("main.jamo", 3, "hp"), places("enemies.jamo", 7, "hp"),
+         places("main.jamo", 6, "hurt"), places("enemies.jamo", 0, "Enemy"), places("enemies.jamo", 5, "SPEED"), places("main.jamo", 7, "name"));
+out.push(JSON.stringify(["jump", "2fast", "while"].map(ext.new_name_problem)));
+fs.appendFileSync("enemies.jamo", "\nstruct Item\n    name: string\nend\n");
+const files = load(); const { item, items } = find(files, "main.jamo", 7, "name");
+out.push(ext.rename_problem(item, items));
+fs.writeFileSync("enemies.jamo", fs.readFileSync("enemies.jamo", "utf8").replace("\nstruct Item\n    name: string\nend\n", ""));
+rename("main.jamo", 4, "spawn", "make_enemy"); rename("main.jamo", 7, "hp", "health"); rename("main.jamo", 3, "hp", "start"); rename("enemies.jamo", 0, "Enemy", "Monster");
+console.log(out.join("\n"));
+"""
+
+
+def test_vscode_references(work):
+    node = shutil.which("node")
+    if not node:
+        report("node is here for the VS Code references check", False, "node wasn't found")
+        return
+    folder = work / "vscode refs"
+    shutil.copytree(ROOT / "tests" / "vscode_refs", folder)
+    before = [run([str(JAMO), "run", name], cwd=folder).stdout for name in ("main.jamo", "other.jamo")]
+    (work / "refs.js").write_text(REFS_QUERY, encoding="utf-8")
+    ran = run([node, str(work / "refs.js"), str(ROOT / "vscode" / "extension.js")], cwd=folder)
+    got = clean(ran.stdout).splitlines()
+    want = [
+        "enemies.jamo:8:6 main.jamo:5:13 main.jamo:6:13 other.jamo:4:18",
+        "enemies.jamo:2:5 enemies.jamo:9:22 enemies.jamo:14:10 main.jamo:8:16 other.jamo:5:13",
+        "main.jamo:4:9 main.jamo:5:19",
+        "enemies.jamo:8:12 enemies.jamo:9:26",
+        "enemies.jamo:13:12 main.jamo:7:7",
+        "enemies.jamo:1:8 enemies.jamo:8:22 enemies.jamo:9:16 enemies.jamo:13:6 main.jamo:3:20",
+        "enemies.jamo:6:7 main.jamo:6:19 other.jamo:4:29",
+        "enemies.jamo:3:5 enemies.jamo:9:30 main.jamo:8:27",
+    ]
+    names = ["a function, called plainly and through use ... as, but not in a comment, in quotes or inside spawn_count",
+             "a field: its line in the struct, a struct literal's label, self.hp, inside an f-string, and through another file",
+             "a local, only in its own function", "an input, but not the same-named field label beside it", "a method",
+             "a struct: as a return type, in a struct literal, as a method's owner, and in an array type",
+             "a constant, plainly and as foes.SPEED", "another field"]
+    for i, name in enumerate(names):
+        report(f"VS Code finds every use of {name}", len(got) > i and got[i] == want[i], f"{got[i] if len(got) > i else ran.stderr}\nwanted:\n{want[i]}")
+    report("VS Code won't take a keyword or a bad name as a new name",
+           len(got) > 8 and got[8] == '["","2fast isn\'t a name: names are letters, digits and _, and start with a letter or _.","while is part of Jamo itself, so it can\'t be a name."]', got[8:9])
+    report("VS Code won't rename a field two structs share, and says why",
+           len(got) > 9 and got[9] == "Item also has a field called name, so renaming can't tell which one each use means. Rename it by hand, or give one of them another name first.", got[9:10])
+    after = [run([str(JAMO), "run", name], cwd=folder).stdout for name in ("main.jamo", "other.jamo")]
+    renamed = (folder / "main.jamo").read_text(encoding="utf-8")
+    report("after renaming a function, a field, a local and a struct, the program builds and does the same",
+           after == before and before[0] != "" and "make_enemy(start)" in renamed and "a.health" in renamed and "[Monster]" in renamed and "spawn in text" in renamed,
+           f"{before}\n{after}\n{renamed}")
+
 # --- The VS Code extension, without VS Code ---
 # --- jamo test: runs each test_ function of every _test.jamo file as its own program, and shows a failed one's output ---
 def test_test_command(work):
@@ -5606,6 +5684,7 @@ def main():
         test_console_text(work)
         test_get_command(work)
         test_vscode_extension(work)
+        test_vscode_references(work)
         test_warnings_and_calls(work)
         test_small_blocks(work)
         test_special_cases(work)

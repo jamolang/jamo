@@ -253,7 +253,7 @@ The compiler is written in Jamo too. A second copy written in C++ lives in [src]
 
 ## VS Code
 
-The extension colors Jamo code and underlines mistakes in red as you type. Hover over a name to see what it is and the comment above it, Ctrl+click (or F12) to jump to where it's made, even inside the built-in libraries, see every function and struct in the Outline panel, and get suggestions as you type, including fields and methods after a dot. Download `jamo.vsix` from the **Releases** page, then in VS Code open the Extensions panel, click the `...` menu at its top, and choose **Install from VSIX**. Its source is in the [vscode](vscode) folder, and `python vscode/make_vsix.py` builds it.
+The extension colors Jamo code and underlines mistakes in red as you type. Hover over a name to see what it is and the comment above it, Ctrl+click (or F12) to jump to where it's made, even inside the built-in libraries, see every function and struct in the Outline panel, get suggestions as you type, including fields and methods after a dot, find every use of a name with Shift+F12, and rename one everywhere at once with F2. It also has the debugger. Download `jamo.vsix` from the **Releases** page, then in VS Code open the Extensions panel, click the `...` menu at its top, and choose **Install from VSIX**. Its source is in the [vscode](vscode) folder, and `python vscode/make_vsix.py` builds it.
 
 ## What Jamo can't do yet
 

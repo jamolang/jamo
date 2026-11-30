@@ -195,6 +195,162 @@ function gather(file, read) {
     return items;
 }
 
+// --- Find all references and rename ---
+
+// The parts of a line that are code: not inside quotes and not a comment. Inside an f-string, what's in { } is code
+function code_parts(line) {
+    const parts = [];
+    let start = 0;
+    let i = 0;
+    while (i < line.length) {
+        const c = line[i];
+        if (c === "#") break;
+        if (c === '"') {
+            parts.push([start, i]);
+            const formatted = line[i - 1] === "f" && !/[A-Za-z0-9_]/.test(line[i - 2] || "");
+            i++;
+            while (i < line.length && line[i] !== '"') {
+                if (line[i] === "\\") { i += 2; continue; }
+                if (formatted && line[i] === "{") {
+                    const open = i + 1;
+                    let depth = 1;
+                    i++;
+                    while (i < line.length && depth > 0) {
+                        if (line[i] === "{") depth++;
+                        else if (line[i] === "}") depth--;
+                        if (depth > 0) i++;
+                    }
+                    parts.push([open, i]);
+                }
+                i++;
+            }
+            i++;
+            start = i;
+            continue;
+        }
+        i++;
+    }
+    parts.push([start, i]);
+    return parts.filter(([from, to]) => to > from);
+}
+
+// Every place word stands as a whole name in code on this line: { column, after_dot, before } with before the name
+// just ahead of the dot, if any, and label true for "name:" inside { } (a struct literal's field)
+function word_places(line, word) {
+    const out = [];
+    const pattern = new RegExp(`(?<![A-Za-z0-9_])${word}(?![A-Za-z0-9_])`, "g");
+    for (const [from, to] of code_parts(line)) {
+        const part = line.slice(0, to);
+        pattern.lastIndex = from;
+        let m;
+        while ((m = pattern.exec(part)) && m.index < to) {
+            const at = m.index;
+            const dot = line[at - 1] === ".";
+            const before = dot ? (/([A-Za-z_][A-Za-z0-9_]*)$/.exec(line.slice(0, at - 1)) || [])[1] || "" : "";
+            const opened = line.slice(0, at).split("{").length - line.slice(0, at).split("}").length;
+            const label = opened > 0 && /^\s*:(?!:)/.test(line.slice(at + word.length)) && /[{,]\s*$/.test(line.slice(0, at));
+            out.push({ column: at, after_dot: dot, before, label });
+        }
+    }
+    return out;
+}
+
+// use "x.jamo" as foes lines: each alias in a file and the full path of the file it means
+function aliases_in(text, file) {
+    const out = new Map();
+    for (const line of text.split(/\r?\n/)) {
+        const m = /^use\s+"([^"]+)"\s+as\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(line);
+        if (m) out.set(m[2], path.resolve(resolve_use(m[1], file)).toLowerCase());
+    }
+    return out;
+}
+
+function is_built_in_file(file) {
+    return path.resolve(file).toLowerCase().startsWith(path.resolve(LIBRARY_FOLDER).toLowerCase());
+}
+
+// Every place the name in item (from find_definitions) is used, in files, a Map of full path to text. Each file only
+// counts if it can see item's file through its uses. Answers [{ file, line, column, length }], the definition included
+function find_references(item, files) {
+    const out = [];
+    const home = path.resolve(item.file).toLowerCase();
+    const add = (file, line, column) => out.push({ file, line, column, length: item.name.length });
+    if (item.column >= 0) add(item.file, item.line, item.column);
+    if (item.from !== undefined) {
+        // A local: only inside its own function, from where it's made, and never after a dot or as a field label
+        const lines = (files.get(item.file) ?? "").split(/\r?\n/);
+        for (let line = item.from; line <= Math.min(item.to, lines.length - 1); line++) {
+            for (const place of word_places(lines[line], item.name)) {
+                if (!place.after_dot && !place.label) add(item.file, line, place.column);
+            }
+        }
+        return unique_places(out);
+    }
+    for (const [file, text] of files) {
+        if (is_built_in_file(file) && path.resolve(file).toLowerCase() !== home) continue;
+        const sees = gather(file, (f) => files.get(f) ?? files.get(path.resolve(f)) ?? null).some((other) => path.resolve(other.file).toLowerCase() === home)
+            || path.resolve(file).toLowerCase() === home;
+        if (!sees) continue;
+        const aliases = aliases_in(text, file);
+        const index = index_source(text, file);
+        const lines = text.split(/\r?\n/);
+        lines.forEach((line, number) => {
+            const declaration = /^\s*func\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]*>)?\.([A-Za-z_][A-Za-z0-9_]*)/.exec(line);
+            for (const place of word_places(line, item.name)) {
+                if (item.kind === "field" || item.kind === "method") {
+                    const declared = declaration && declaration[2] === item.name && declaration[1] === item.owner && place.after_dot;
+                    if (place.after_dot || (item.kind === "field" && place.label) || declared) add(file, number, place.column);
+                    continue;
+                }
+                if (item.kind === "member") {
+                    if (place.after_dot && place.before === item.owner) add(file, number, place.column);
+                    continue;
+                }
+                if (place.after_dot) {
+                    // foes.spawn, where foes means item's file. A method declaration func Owner.name isn't this
+                    if (aliases.get(place.before) === home && !(declaration && declaration[1] === place.before)) add(file, number, place.column);
+                    continue;
+                }
+                if (place.label) continue;
+                // A local of the same name hides it inside that function
+                const hidden = index.items.some((local) => local.from !== undefined && local.name === item.name && local.from <= number && number <= local.to);
+                if (!hidden) add(file, number, place.column);
+            }
+        });
+    }
+    return unique_places(out);
+}
+
+// Each place once, in order of file, line and column
+function unique_places(out) {
+    const seen = new Set();
+    return out.filter((r) => {
+        const key = `${path.resolve(r.file).toLowerCase()}:${r.line}:${r.column}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    }).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
+}
+
+// Why item can't be renamed safely, or "" if it can. items is every item the program can see
+function rename_problem(item, items) {
+    if (is_built_in_file(item.file)) return `${item.name} is part of Jamo's built-in ${path.basename(item.file)}, so it can't be renamed.`;
+    if (item.kind === "field" || item.kind === "method") {
+        const others = items.filter((other) => other.name === item.name && (other.kind === "field" || other.kind === "method") && other.owner !== item.owner);
+        if (others.length) {
+            return `${others[0].owner} also has ${item.kind === "field" ? "a field" : "a function"} called ${item.name}, so renaming can't tell which one each use means. Rename it by hand, or give one of them another name first.`;
+        }
+    }
+    return "";
+}
+
+// Why new_name can't be used, or ""
+function new_name_problem(new_name) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(new_name)) return `${new_name} isn't a name: names are letters, digits and _, and start with a letter or _.`;
+    if (KEYWORDS.includes(new_name) || ["int", "float", "bool", "string", "print", "len", "self"].includes(new_name)) return `${new_name} is part of Jamo itself, so it can't be a name.`;
+    return "";
+}
+
 function hover_text(item) {
     const where = item.file.startsWith(LIBRARY_FOLDER) ? path.basename(item.file) : "";
     let text = "```jamo\n" + item.signature + "\n```";
@@ -284,6 +440,56 @@ function activate(context) {
         },
     }));
 
+    // Every .jamo file in the program's folders, plus the built-in library the name comes from, for references
+    const program_files = async (item, document) => {
+        const files = new Map();
+        const found = await vscode.workspace.findFiles("**/*.jamo", "**/node_modules/**", 2000);
+        for (const uri of found) {
+            const text = read(uri.fsPath);
+            if (text !== null) files.set(uri.fsPath, text);
+        }
+        const here = document.uri.fsPath;
+        if (!files.has(here)) files.set(here, document.getText());
+        if (!files.has(item.file)) {
+            const text = read(item.file);
+            if (text !== null) files.set(item.file, text);
+        }
+        return files;
+    };
+
+    context.subscriptions.push(vscode.languages.registerReferenceProvider(selector, {
+        async provideReferences(document, position, ref_context) {
+            const result = lookup(document, position);
+            if (!result || !result.matches.length) return [];
+            const item = result.matches[0];
+            const places = find_references(item, await program_files(item, document));
+            return places.filter((r) => ref_context.includeDeclaration || !(path.resolve(r.file) === path.resolve(item.file) && r.line === item.line && r.column === item.column))
+                .map((r) => new vscode.Location(vscode.Uri.file(r.file), new vscode.Range(r.line, r.column, r.line, r.column + r.length)));
+        },
+    }));
+
+    context.subscriptions.push(vscode.languages.registerRenameProvider(selector, {
+        prepareRename(document, position) {
+            const result = lookup(document, position);
+            if (!result || !result.matches.length) throw new Error("There's nothing here Jamo can rename. Put the cursor on a name you made.");
+            const problem = rename_problem(result.matches[0], gather(document.uri.fsPath, read));
+            if (problem) throw new Error(problem);
+            return new vscode.Range(position.line, result.found.start, position.line, result.found.end);
+        },
+        async provideRenameEdits(document, position, new_name) {
+            const problem = new_name_problem(new_name);
+            if (problem) throw new Error(problem);
+            const result = lookup(document, position);
+            if (!result || !result.matches.length) return null;
+            const item = result.matches[0];
+            const edit = new vscode.WorkspaceEdit();
+            for (const r of find_references(item, await program_files(item, document))) {
+                edit.replace(vscode.Uri.file(r.file), new vscode.Range(r.line, r.column, r.line, r.column + r.length), new_name);
+            }
+            return edit;
+        },
+    }));
+
     context.subscriptions.push(vscode.languages.registerHoverProvider(selector, {
         provideHover(document, position) {
             const result = lookup(document, position);
@@ -347,4 +553,4 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, read_check_output, index_source, word_at, find_definitions, gather, resolve_use };
+module.exports = { activate, deactivate, read_check_output, index_source, word_at, find_definitions, gather, resolve_use, find_references, rename_problem, new_name_problem, code_parts };

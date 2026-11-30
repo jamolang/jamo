@@ -1,0 +1,17 @@
+use "enemies.jamo"
+
+func spawn_two(): [Enemy]
+    var hp = 5
+    var a = spawn(hp)
+    var b = spawn(SPEED)
+    a.hurt(1)
+    print(f"{a.hp} and {b.name}")
+    # spawn in a comment
+    print("spawn in text")
+    return [a, b]
+end
+
+func main()
+    var spawn_count = 2
+    print(len(spawn_two()) + spawn_count)
+end

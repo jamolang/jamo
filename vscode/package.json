@@ -1,7 +1,7 @@
 {
     "name": "jamo",
     "displayName": "Jamo",
-    "description": "Colors, red underlines, hover, go to definition, an outline, suggestions and a debugger for the Jamo language.",
+    "description": "Colors, red underlines, hover, go to definition, find all references, rename, an outline, suggestions and a debugger for the Jamo language.",
     "version": "0.5.0",
     "publisher": "jamolang",
     "engines": {

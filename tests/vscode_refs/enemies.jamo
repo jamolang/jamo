@@ -1,0 +1,16 @@
+struct Enemy
+    hp: int
+    name: string
+end
+
+const SPEED = 3
+
+func spawn(hp: int): Enemy
+    var made = Enemy{hp: hp, name: "orc"}
+    return made
+end
+
+func Enemy.hurt(by: int)
+    self.hp -= by
+end
+

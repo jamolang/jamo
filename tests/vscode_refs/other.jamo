@@ -1,0 +1,6 @@
+use "enemies.jamo" as foes
+
+func main()
+    var e = foes.spawn(foes.SPEED)
+    print(e.hp)
+end
