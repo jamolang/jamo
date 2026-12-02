@@ -776,6 +776,33 @@ def test_console_text(work):
         report(f"a real console shows accented, Greek, Cyrillic and Japanese text and long lines, and typing them works, from {compiler.name}", result.stdout.strip().endswith("ALL SHOWN RIGHT"), result.stdout[-600:] + result.stderr[-400:])
 
 
+# --- tasks.jamo: what the good program can't check ---
+def process_seconds(handle):
+    created, ended, kernel, user = (ctypes.c_ulonglong() for _ in range(4))
+    ctypes.windll.kernel32.GetProcessTimes(ctypes.c_void_p(handle), ctypes.byref(created), ctypes.byref(ended), ctypes.byref(kernel), ctypes.byref(user))
+    return (kernel.value + user.value) / 10_000_000
+
+
+def test_tasks(work):
+    folder = work / "tasks"
+    shutil.copytree(ROOT / "tests" / "tasks", folder)
+    built = run([str(JAMO), "build", str(folder / "crash.jamo")])
+    ran = run([str(folder / "crash.exe")], cwd=folder)
+    want = ("crash.jamo line 5: Error: index 9 is outside this array, which has 2 items\n    called from (lambda 1), crash.jamo line 9\n"
+            "    called from tasks_start, tasks.jamo (built in) line 116\n")
+    report("a run error in a task stops the program, with its line and calls, and main's try doesn't catch it",
+           built.returncode == 0 and ran.returncode == 1 and clean(ran.stdout) == "" and clean(ran.stderr) == want, f"{built.stderr}\n{ran.returncode} {ran.stdout} {ran.stderr}")
+    built = run([str(JAMO), "build", str(folder / "timing.jamo")])
+    started = time.perf_counter()
+    process = subprocess.Popen([str(folder / "timing.exe")], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    out, err = process.communicate(timeout=30)
+    seconds = time.perf_counter() - started
+    report("wait_seconds wakes tasks in time order, and wait_all and wait_until wait for them", built.returncode == 0 and clean(out) == '["fast", "middle", "slow"]\ntrue\nx\n', f"{out} {err}")
+    # It waits most of its 0.4 s, so the processor must be nearly idle the whole time
+    busy = process_seconds(int(process._handle))
+    report("tasks waiting don't keep the processor busy", seconds > 0.35 and busy < 0.15, f"ran {seconds:.2f} s, busy {busy:.3f} s")
+
+
 # --- jamo get, from a stand-in for GitHub on 127.0.0.1 ---
 def test_get_command(work):
     site = work / "package site"
@@ -5753,6 +5780,7 @@ def main():
         test_checksums(work)
         test_console_text(work)
         test_get_command(work)
+        test_tasks(work)
         test_vscode_extension(work)
         test_vscode_references(work)
         test_warnings_and_calls(work)

@@ -2086,6 +2086,41 @@ If the program crashes while you're debugging, it stops on the crashing line fir
 
 A program built for the debugger runs a little slower, but only while you're debugging. `jamo build` and `jamo run` work as before.
 
+## 34. Doing several things at once: tasks
+
+`tasks.jamo` runs several jobs at once, taking turns. `spawn` starts a task, and it gets its first turn when the one running now lets others go: with `next_turn()`, `wait_seconds(...)`, `wait_until(...)` or `wait_all()`.
+
+```jamo
+use "tasks.jamo"
+
+func count(name: string, times: int)
+    for i in 0..times
+        print(f"{name} {i}")
+        next_turn()
+    end
+end
+
+func main()
+    spawn(func() => count("cat", 3))
+    spawn(func() => count("dog", 2))
+    wait_all()
+    print("both done")
+end
+```
+
+```output
+cat 0
+dog 0
+cat 1
+dog 1
+cat 2
+both done
+```
+
+`wait_seconds(0.5)` lets the others run for half a second, the way `sleep` would for the whole program. While every task is waiting, the program sleeps without using the processor. `wait_until(func(): bool => done)` keeps letting others run until something is true, which suits a download started with `net.jamo`'s background requests. `tasks_left()` says how many other tasks are still going.
+
+Tasks take turns on one processor core, so two of them never run at the same moment. That means no locks and no strange mix-ups when two tasks change the same variable: a task only stops where it lets others go. A run error in a task that nothing catches stops the program, the same as anywhere else, and a `try` only catches errors from its own task. When `main` ends, the program ends, even if tasks are still going.
+
 ## What Jamo can't do yet
 
 Jamo is young, so it's better to know this up front:

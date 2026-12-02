@@ -1,0 +1,15 @@
+use "tasks.jamo"
+
+func broken(items: [int])
+    next_turn()
+    print(items[9])
+end
+
+func main()
+    spawn(func() => broken([1, 2]))
+    try
+        wait_all()
+    catch problem
+        print(f"main caught {problem}, which it shouldn't")
+    end
+end

@@ -1,0 +1,92 @@
+# Tasks taking turns: their order, values that live only on a waiting task's stack while the cleaner runs, a try
+# in each task, deep calls on a task's own stack, and thousands of short tasks reusing their places
+use "tasks.jamo"
+
+struct Box
+    items: [string]
+    name: string
+end
+
+var finished = 0
+var short_count = 0
+
+func count(name: string, times: int)
+    for i in 0..times
+        print(f"{name} {i}")
+        next_turn()
+    end
+end
+
+func builder(id: int, rounds: int)
+    var box = Box{items: [], name: f"box {id}"}
+    var total = 0
+    for i in 0..rounds
+        box.items.add(f"{id}-{i}")
+        var spare = [i, i + 1, i + 2]
+        total += spare[2]
+        if i % 3 == 0
+            next_turn()
+        end
+    end
+    var letters = 0
+    for item in box.items
+        letters += len(item)
+    end
+    finished += 1
+    print(f"{box.name}: {len(box.items)} items, {letters} letters, total {total}")
+end
+
+func deep(n: int): int
+    if n == 0
+        next_turn()
+        return 0
+    end
+    return 1 + deep(n - 1)
+end
+
+func careful(id: int)
+    try
+        next_turn()
+        var items = [1, 2, 3]
+        next_turn()
+        print(items[id])
+    catch problem
+        print(f"task {id} caught: {problem}")
+    end
+end
+
+func add_one()
+    short_count += 1
+end
+
+func main()
+    print(tasks_left())
+    spawn(func() => count("a", 3))
+    spawn(func() => count("b", 2))
+    print(tasks_left())
+    wait_all()
+    for id in 0..5
+        spawn(func() => builder(id, 60))
+    end
+    spawn(func()
+        print(f"deep {deep(5000)}")
+    end)
+    spawn(func() => careful(1))
+    spawn(func() => careful(7))
+    try
+        next_turn()
+        next_turn()
+    catch problem
+        print(f"main caught {problem}, which it shouldn't")
+    end
+    wait_all()
+    print(f"finished {finished}")
+    for round in 0..20
+        for i in 0..100
+            spawn(func() => add_one())
+        end
+        wait_all()
+    end
+    print(f"short tasks {short_count}")
+    print(tasks_left())
+end

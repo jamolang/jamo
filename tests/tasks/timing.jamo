@@ -1,0 +1,23 @@
+use "tasks.jamo"
+use "time.jamo"
+
+var order: [string] = []
+
+func later(name: string, seconds: float)
+    wait_seconds(seconds)
+    order.add(name)
+end
+
+func main()
+    var start = seconds_since_start()
+    spawn(func() => later("slow", 0.30))
+    spawn(func() => later("fast", 0.10))
+    spawn(func() => later("middle", 0.20))
+    wait_all()
+    var took = seconds_since_start() - start
+    print(order)
+    print(took > 0.29 and took < 0.45)
+    spawn(func() => later("x", 0.05))
+    wait_until(func(): bool => len(order) == 4)
+    print(order[3])
+end

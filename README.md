@@ -181,6 +181,7 @@ And these libraries come built in. Write `use "name.jamo"` at the top of a file 
 | `vec`, `grid`, `timer` | Game helpers: 2D points and directions, boards and tile maps, cooldowns and repeating timers |
 | `net` | Web requests, and links between programs for multiplayer |
 | `math`, `time` | Square roots, angles, random numbers, the clock and waiting |
+| `tasks` | Several jobs at once, taking turns: `spawn`, `next_turn`, `wait_seconds`, `wait_all` |
 | `maybe` | A value that might not be there (`Maybe`), and pairs and triples for giving back more than one thing |
 | `map`, `dict`, `list` | Looking things up by key, and arrays: finding, counting, sorting, reversing, shuffling and picking items of any type |
 | `text`, `builder`, `json`, `bytes` | Working with text, JSON files and binary data |

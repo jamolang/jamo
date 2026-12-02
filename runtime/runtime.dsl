@@ -2186,11 +2186,11 @@ is_freed:
     ! out.lea_string(RAX, text.cleaner_freed_reference);
     jmp run_error
 
-@ cleaner_clean Marks everything that's in use, starting from the whole stack, which holds every saved register. Uses a list instead of recursion, so long chains can't overflow the stack
+@ cleaner_clean Marks everything that's in use, starting from the whole stack, which holds every saved register, and every task's stack that's waiting. Uses a list instead of recursion, so long chains can't overflow the stack
     push rbp
     mov rbp, rsp
     and rsp, -16
-    sub rsp, 48
+    sub rsp, 64
     ! out.lea_data(RBX, DataRef::Cleaner);
     inc qword ptr [rbx+88]
     test byte ptr [rbx+32], 2
@@ -2265,15 +2265,49 @@ reuse_list:
     mov rdx, qword ptr [rbx+56]
     call cleaner_add_to_table
     xor r15d, r15d
+    mov rax, qword ptr [rbx+40]
+    mov rcx, qword ptr gs:[8]
+    cmp rax, rcx
+    ja other_stack
+    cmp rax, qword ptr gs:[16]
+    jae top_known
+other_stack:
+    mov rax, rcx
+top_known:
+    mov qword ptr [rsp+48], rax
     mov rsi, rsp
 next_root:
-    cmp rsi, qword ptr [rbx+40]
+    cmp rsi, qword ptr [rsp+48]
     jae roots_done
     mov rax, qword ptr [rsi]
     call cleaner_mark_word
     add rsi, 8
     jmp next_root
 roots_done:
+    mov r8, qword ptr [rbx+48]
+    test r8, r8
+    je stacks_done
+    mov qword ptr [rsp+56], 0
+next_stack:
+    mov r8, qword ptr [rbx+48]
+    mov rax, qword ptr [rsp+56]
+    cmp rax, qword ptr [r8]
+    jae stacks_done
+    shl rax, 4
+    mov rsi, qword ptr [r8+rax+8]
+    mov rdx, qword ptr [r8+rax+16]
+    inc qword ptr [rsp+56]
+    test rsi, rsi
+    je next_stack
+    mov qword ptr [rsp+48], rdx
+next_stack_word:
+    cmp rsi, qword ptr [rsp+48]
+    jae next_stack
+    mov rax, qword ptr [rsi]
+    call cleaner_mark_word
+    add rsi, 8
+    jmp next_stack_word
+stacks_done:
     mov r15d, 1
 next_to_look_at:
     cmp r14, qword ptr [rsp+40]
@@ -2481,6 +2515,13 @@ keep_list:
     xor r14d, r14d
     ! out.lea_data(RAX, DataRef::Cleaner);
     mov r15, qword ptr [rax+40]
+    mov rax, qword ptr gs:[8]
+    cmp r15, rax
+    ja calls_other_stack
+    cmp r15, qword ptr gs:[16]
+    jae next_frame
+calls_other_stack:
+    lea r15, [rax-16]
 next_frame:
     test r13, r13
     je finished
@@ -2569,4 +2610,45 @@ write_name:
     pop rsi
     pop rbx
     pop rbp
+    ret
+
+@ task_switch rax = SwitchToFiber's address, rcx = the task to go to, rdx = where to note this stack's rsp and its top, r8 = the list of waiting stacks for the cleaner: how many, then each one's rsp and top. Puts every register Jamo code may keep variables in on this stack first, with the newest try and the current line, so the cleaner finds them while it waits, and each task keeps its own
+    push rbx
+    push rsi
+    push rdi
+    push r12
+    push r13
+    push r14
+    push r15
+    push rbp
+    mov rbx, rax
+    ! out.load_rax_data(DataRef::TryFrame);
+    push rax
+    ! out.load_rax_data(DataRef::CurrentLine);
+    push rax
+    mov qword ptr [rdx], rsp
+    mov rax, qword ptr gs:[8]
+    mov qword ptr [rdx+8], rax
+    ! out.lea_data(RAX, DataRef::Cleaner);
+    mov qword ptr [rax+48], r8
+    mov rbp, rsp
+    and rsp, -16
+    sub rsp, 32
+    mov r11, rbx
+    ! out.call_r11();
+    mov rsp, rbp
+    pop rax
+    ! out.lea_data(RCX, DataRef::CurrentLine);
+    mov qword ptr [rcx], rax
+    pop rax
+    ! out.lea_data(RCX, DataRef::TryFrame);
+    mov qword ptr [rcx], rax
+    pop rbp
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rdi
+    pop rsi
+    pop rbx
     ret

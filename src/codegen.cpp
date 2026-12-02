@@ -1619,6 +1619,19 @@ private:
             out.bytes({0x48, 0x89, 0xE8});  // mov rax, rbp
             return;
         }
+        if (name == "jamo_task_switch") {
+            for (size_t i = 0; i < 3; i++) {
+                write_expression(*expr.inputs[i]);
+                out.push_rax();
+            }
+            write_expression(*expr.inputs[3]);
+            out.bytes({0x49, 0x89, 0xC0});  // mov r8, rax
+            out.pop_rdx();
+            out.bytes({0x59});              // pop rcx
+            out.pop_rax();
+            out.call(runtime.task_switch);
+            return;
+        }
         if (name == "memory") {
             write_expression(*expr.inputs[0]);
             out.mov_rcx_rax();

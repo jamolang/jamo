@@ -83,7 +83,8 @@ const R_CLEANER_MARK_WORD = 75
 const R_CLEANER_CLEAN = 76
 const R_SHOW_CALLS = 77
 const R_TRACE_CALL = 78
-const RUNTIME_ROUTINES = 79
+const R_TASK_SWITCH = 79
+const RUNTIME_ROUTINES = 80
 
 # rcx = exit code. A window program that collected a run error shows it in a message box first, since it has no console
 func write_rt_exit(out: Assembler, rt: [int], text: RuntimeText)
@@ -2661,7 +2662,7 @@ func write_rt_cleaner_mark_word(out: Assembler, rt: [int], text: RuntimeText)
     out.jump(rt[R_RUN_ERROR])
 end
 
-# Marks everything that's in use, starting from the whole stack, which holds every saved register. Uses a list instead of recursion, so long chains can't overflow the stack
+# Marks everything that's in use, starting from the whole stack, which holds every saved register, and every task's stack that's waiting. Uses a list instead of recursion, so long chains can't overflow the stack
 func write_rt_cleaner_clean(out: Assembler, rt: [int], text: RuntimeText)
     var at_no_checks = out.new_label()
     var at_size_table = out.new_label()
@@ -2671,8 +2672,13 @@ func write_rt_cleaner_clean(out: Assembler, rt: [int], text: RuntimeText)
     var at_table_ready = out.new_label()
     var at_list_freed = out.new_label()
     var at_reuse_list = out.new_label()
+    var at_other_stack = out.new_label()
+    var at_top_known = out.new_label()
     var at_next_root = out.new_label()
     var at_roots_done = out.new_label()
+    var at_next_stack = out.new_label()
+    var at_next_stack_word = out.new_label()
+    var at_stacks_done = out.new_label()
     var at_next_to_look_at = out.new_label()
     var at_next_word = out.new_label()
     var at_all_marked = out.new_label()
@@ -2705,7 +2711,7 @@ func write_rt_cleaner_clean(out: Assembler, rt: [int], text: RuntimeText)
     out.hex("55")  # push rbp
     out.hex("4889e5")  # mov rbp, rsp
     out.hex("4883e4f0")  # and rsp, -16
-    out.hex("4883ec30")  # sub rsp, 48
+    out.hex("4883ec40")  # sub rsp, 64
     out.lea_data(REG_RBX, DATA_CLEANER, 0)
     out.hex("48ff4358")  # inc qword ptr [rbx+88]
     out.hex("f6432002")  # test byte ptr [rbx+32], 2
@@ -2780,15 +2786,49 @@ func write_rt_cleaner_clean(out: Assembler, rt: [int], text: RuntimeText)
     out.hex("488b5338")  # mov rdx, qword ptr [rbx+56]
     out.call(rt[R_CLEANER_ADD_TO_TABLE])
     out.hex("4531ff")  # xor r15d, r15d
+    out.hex("488b4328")  # mov rax, qword ptr [rbx+40]
+    out.hex("65488b0c2508000000")  # mov rcx, qword ptr gs:[8]
+    out.hex("4839c8")  # cmp rax, rcx
+    out.jump_if_above(at_other_stack)
+    out.hex("65483b042510000000")  # cmp rax, qword ptr gs:[16]
+    out.jump_if_at_least(at_top_known)
+    out.place(at_other_stack)
+    out.hex("4889c8")  # mov rax, rcx
+    out.place(at_top_known)
+    out.hex("4889442430")  # mov qword ptr [rsp+48], rax
     out.hex("4889e6")  # mov rsi, rsp
     out.place(at_next_root)
-    out.hex("483b7328")  # cmp rsi, qword ptr [rbx+40]
+    out.hex("483b742430")  # cmp rsi, qword ptr [rsp+48]
     out.jump_if_at_least(at_roots_done)
     out.hex("488b06")  # mov rax, qword ptr [rsi]
     out.call(rt[R_CLEANER_MARK_WORD])
     out.hex("4883c608")  # add rsi, 8
     out.jump(at_next_root)
     out.place(at_roots_done)
+    out.hex("4c8b4330")  # mov r8, qword ptr [rbx+48]
+    out.hex("4d85c0")  # test r8, r8
+    out.jump_if_equal(at_stacks_done)
+    out.hex("48c744243800000000")  # mov qword ptr [rsp+56], 0
+    out.place(at_next_stack)
+    out.hex("4c8b4330")  # mov r8, qword ptr [rbx+48]
+    out.hex("488b442438")  # mov rax, qword ptr [rsp+56]
+    out.hex("493b00")  # cmp rax, qword ptr [r8]
+    out.jump_if_at_least(at_stacks_done)
+    out.hex("48c1e004")  # shl rax, 4
+    out.hex("498b740008")  # mov rsi, qword ptr [r8+rax+8]
+    out.hex("498b540010")  # mov rdx, qword ptr [r8+rax+16]
+    out.hex("48ff442438")  # inc qword ptr [rsp+56]
+    out.hex("4885f6")  # test rsi, rsi
+    out.jump_if_equal(at_next_stack)
+    out.hex("4889542430")  # mov qword ptr [rsp+48], rdx
+    out.place(at_next_stack_word)
+    out.hex("483b742430")  # cmp rsi, qword ptr [rsp+48]
+    out.jump_if_at_least(at_next_stack)
+    out.hex("488b06")  # mov rax, qword ptr [rsi]
+    out.call(rt[R_CLEANER_MARK_WORD])
+    out.hex("4883c608")  # add rsi, 8
+    out.jump(at_next_stack_word)
+    out.place(at_stacks_done)
     out.hex("41bf01000000")  # mov r15d, 1
     out.place(at_next_to_look_at)
     out.hex("4c3b742428")  # cmp r14, qword ptr [rsp+40]
@@ -2994,6 +3034,7 @@ end
 
 # Walks up the stack, showing each function call that led here. The table holds pairs of 4-byte places: where a call returns to, and the words for that call
 func write_rt_show_calls(out: Assembler, rt: [int], text: RuntimeText)
+    var at_calls_other_stack = out.new_label()
     var at_next_frame = out.new_label()
     var at_next_entry = out.new_label()
     var at_found_call = out.new_label()
@@ -3005,6 +3046,13 @@ func write_rt_show_calls(out: Assembler, rt: [int], text: RuntimeText)
     out.hex("4531f6")  # xor r14d, r14d
     out.lea_data(REG_RAX, DATA_CLEANER, 0)
     out.hex("4c8b7828")  # mov r15, qword ptr [rax+40]
+    out.hex("65488b042508000000")  # mov rax, qword ptr gs:[8]
+    out.hex("4939c7")  # cmp r15, rax
+    out.jump_if_above(at_calls_other_stack)
+    out.hex("654c3b3c2510000000")  # cmp r15, qword ptr gs:[16]
+    out.jump_if_at_least(at_next_frame)
+    out.place(at_calls_other_stack)
+    out.hex("4c8d78f0")  # lea r15, [rax-16]
     out.place(at_next_frame)
     out.hex("4d85ed")  # test r13, r13
     out.jump_if_equal(at_finished)
@@ -3103,6 +3151,50 @@ func write_rt_trace_call(out: Assembler, rt: [int], text: RuntimeText)
     out.hex("c3")  # ret
 end
 
+# rax = SwitchToFiber's address, rcx = the task to go to, rdx = where to note this stack's rsp and its top, r8 = the list of waiting stacks for the cleaner: how many, then each one's rsp and top. Puts every register Jamo code may keep variables in on this stack first, with the newest try and the current line, so the cleaner finds them while it waits, and each task keeps its own
+func write_rt_task_switch(out: Assembler, rt: [int], text: RuntimeText)
+    out.place(rt[R_TASK_SWITCH])
+    out.hex("53")  # push rbx
+    out.hex("56")  # push rsi
+    out.hex("57")  # push rdi
+    out.hex("4154")  # push r12
+    out.hex("4155")  # push r13
+    out.hex("4156")  # push r14
+    out.hex("4157")  # push r15
+    out.hex("55")  # push rbp
+    out.hex("4889c3")  # mov rbx, rax
+    out.load_rax_data(DATA_TRY_FRAME)
+    out.hex("50")  # push rax
+    out.load_rax_data(DATA_CURRENT_LINE)
+    out.hex("50")  # push rax
+    out.hex("488922")  # mov qword ptr [rdx], rsp
+    out.hex("65488b042508000000")  # mov rax, qword ptr gs:[8]
+    out.hex("48894208")  # mov qword ptr [rdx+8], rax
+    out.lea_data(REG_RAX, DATA_CLEANER, 0)
+    out.hex("4c894030")  # mov qword ptr [rax+48], r8
+    out.hex("4889e5")  # mov rbp, rsp
+    out.hex("4883e4f0")  # and rsp, -16
+    out.hex("4883ec20")  # sub rsp, 32
+    out.hex("4989db")  # mov r11, rbx
+    out.call_r11()
+    out.hex("4889ec")  # mov rsp, rbp
+    out.hex("58")  # pop rax
+    out.lea_data(REG_RCX, DATA_CURRENT_LINE, 0)
+    out.hex("488901")  # mov qword ptr [rcx], rax
+    out.hex("58")  # pop rax
+    out.lea_data(REG_RCX, DATA_TRY_FRAME, 0)
+    out.hex("488901")  # mov qword ptr [rcx], rax
+    out.hex("5d")  # pop rbp
+    out.hex("415f")  # pop r15
+    out.hex("415e")  # pop r14
+    out.hex("415d")  # pop r13
+    out.hex("415c")  # pop r12
+    out.hex("5f")  # pop rdi
+    out.hex("5e")  # pop rsi
+    out.hex("5b")  # pop rbx
+    out.hex("c3")  # ret
+end
+
 # Every routine's label, made first, in order
 func make_runtime_labels(out: Assembler): [int]
     var rt: [int] = []
@@ -3192,4 +3284,5 @@ func write_runtime(out: Assembler, rt: [int], text: RuntimeText)
     write_rt_cleaner_clean(out, rt, text)
     write_rt_show_calls(out, rt, text)
     write_rt_trace_call(out, rt, text)
+    write_rt_task_switch(out, rt, text)
 end

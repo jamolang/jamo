@@ -7042,6 +7042,247 @@ func Animation.restart()
     self.time = 0.0
 end
 )JAMOLIBRARY";
+    if (name == "tasks.jamo") return R"JAMOLIBRARY(# tasks: several jobs at once, taking turns. spawn starts a task, which runs when the one running now lets it: by
+# calling next_turn, wait_seconds, wait_until or wait_all. They all share one processor core, so two tasks never run
+# at the same moment, and nothing needs locks. Good for games, timers, downloads and anything that waits a lot.
+#
+#     use "tasks.jamo"
+#
+#     func count(name: string, times: int)
+#         for i in 0..times
+#             print(f"{name} {i}")
+#             next_turn()
+#         end
+#     end
+#
+#     func main()
+#         spawn(func() => count("a", 3))
+#         spawn(func() => count("b", 3))
+#         wait_all()
+#     end
+#
+# A run error in a task that nothing catches stops the whole program, the same as anywhere else. A try only catches
+# errors from its own task. When main ends, the program ends, even if tasks are still going.
+#
+# Each task is a Windows fiber with its own 8 MB stack, like main's.
+
+use "time.jamo"
+
+extern "kernel32.dll" func ConvertThreadToFiber(parameter: int): int
+extern "kernel32.dll" func CreateFiberEx(commit: int, reserve: int, flags: i32, start: int, parameter: int): int
+extern "kernel32.dll" func DeleteFiber(fiber: int)
+extern "kernel32.dll" func GetModuleHandleW(name: int): int
+extern "kernel32.dll" func GetProcAddress(module: int, name: int): int
+
+const TASKS_MOST = 10000
+const TASKS_STACK = 8388608
+const TASKS_STACK_START = 65536
+
+struct Task
+    work: func()
+    fiber: int
+    wake: float        # It may run again from this many seconds since the program started
+    alive: bool        # Spawned and not finished yet
+    waits_for_all: bool  # In wait_all: it may run again once every other task has finished
+    finished: bool     # Finished, with its fiber still to be deleted
+end
+
+var tasks: [Task] = []        # By place: the program's own main is place 0
+var tasks_current = 0
+var tasks_switch = 0          # SwitchToFiber's address
+var tasks_stacks = 0          # For the memory cleaner: how many places, then each one's rsp and top while it waits
+var tasks_free: [int] = []    # Places of finished tasks, to use again
+
+# --- Starting and switching ---
+
+func tasks_setup()
+    if tasks_switch != 0
+        return
+    end
+    var main_fiber = ConvertThreadToFiber(0)
+    if main_fiber == 0
+        fail("tasks couldn't start: Windows wouldn't turn the program into a fiber.")
+    end
+    var name = "SwitchToFiber"
+    var ascii = memory(len(name) + 1)
+    for i in 0..len(name)
+        poke_u8(ascii, i, byte(name, i))
+    end
+    tasks_switch = GetProcAddress(GetModuleHandleW(wide("kernel32.dll")), ascii)
+    if tasks_switch == 0
+        fail("tasks couldn't start: Windows has no SwitchToFiber.")
+    end
+    tasks_stacks = memory(8 + 16 * TASKS_MOST)
+    poke_i64(tasks_stacks, 0, 1)
+    tasks.add(Task{work: func() => tasks_nothing(), fiber: main_fiber, wake: 0.0, alive: true, waits_for_all: false, finished: false})
+end
+
+func tasks_nothing()
+end
+
+# Where place's rsp and top are kept while it waits
+func tasks_entry(place: int): int
+    return tasks_stacks + 8 + 16 * place
+end
+
+# Goes to the task at place, and comes back here when something goes back to this one
+func tasks_go(place: int)
+    if place == tasks_current
+        return
+    end
+    var from = tasks_current
+    # The one about to run has its own stack in use, so the cleaner reads that one directly
+    poke_i64(tasks_entry(place), 0, 0)
+    tasks_current = place
+    jamo_task_switch(tasks_switch, tasks[place].fiber, tasks_entry(from), tasks_stacks)
+    tasks_tidy()
+end
+
+# Deletes the fibers of finished tasks, never the one running
+func tasks_tidy()
+    for place in 1..len(tasks)
+        var task = tasks[place]
+        if task.finished and place != tasks_current
+            poke_i64(tasks_entry(place), 0, 0)
+            DeleteFiber(task.fiber)
+            task.finished = false
+            task.fiber = 0
+            task.work = func() => tasks_nothing()
+            tasks_free.add(place)
+        end
+    end
+end
+
+# Every task starts here, on its own stack
+func tasks_start(place: int)
+    var task = tasks[place]
+    var work = task.work
+    work()
+    task.alive = false
+    task.finished = true
+    tasks_go(tasks_pick())
+end
+
+# The next task that may run, after the one running now. Waits, without using the processor, while every task is
+# waiting for its time
+func tasks_pick(): int
+    while true
+        var now = seconds_since_start()
+        var count = len(tasks)
+        for step in 1..count + 1
+            var place = (tasks_current + step) % count
+            if tasks_ready(place, now)
+                return place
+            end
+        end
+        var soonest = -1.0
+        for task in tasks
+            if task.alive and not task.waits_for_all and (soonest < 0.0 or task.wake < soonest)
+                soonest = task.wake
+            end
+        end
+        if soonest < 0.0
+            return 0
+        end
+        if soonest > now
+            sleep(soonest - now)
+        end
+    end
+    return 0
+end
+
+func tasks_ready(place: int, now: float): bool
+    var task = tasks[place]
+    if not task.alive or task.wake > now
+        return false
+    end
+    return not task.waits_for_all or tasks_left_besides(place) == 0
+end
+
+func tasks_left_besides(place: int): int
+    var count = 0
+    for other in 0..len(tasks)
+        if other != place and tasks[other].alive
+            count += 1
+        end
+    end
+    return count
+end
+
+# --- Using them ---
+
+# Starts work as a new task. It first runs when the task running now waits or gives others a turn
+func spawn(work: func())
+    tasks_setup()
+    var place = len(tasks)
+    if len(tasks_free) > 0
+        place = tasks_free.pop()
+    elif place >= TASKS_MOST
+        fail(f"There can be up to {TASKS_MOST} tasks at once.")
+    end
+    var fiber = CreateFiberEx(TASKS_STACK_START, TASKS_STACK, 1, callback(tasks_start), place)
+    if fiber == 0
+        fail("Windows couldn't make a new task. There may be too many, or too little memory.")
+    end
+    var task = Task{work: work, fiber: fiber, wake: 0.0, alive: true, waits_for_all: false, finished: false}
+    if place == len(tasks)
+        tasks.add(task)
+        poke_i64(tasks_stacks, 0, len(tasks))
+    else
+        tasks[place] = task
+    end
+    poke_i64(tasks_entry(place), 0, 0)
+end
+
+# Lets every other task that's ready have a turn, then carries on
+func next_turn()
+    if tasks_switch == 0
+        return
+    end
+    tasks[tasks_current].wake = 0.0
+    tasks_go(tasks_pick())
+end
+
+# Waits this many seconds, while other tasks run
+func wait_seconds(seconds: float)
+    if not (seconds >= 0.0 and seconds <= 1000000000.0)
+        fail(f"wait_seconds needs from 0.0 to 1000000000.0 seconds, not {seconds}.")
+    end
+    if tasks_switch == 0
+        sleep(seconds)
+        return
+    end
+    var task = tasks[tasks_current]
+    task.wake = seconds_since_start() + seconds
+    tasks_go(tasks_pick())
+    task.wake = 0.0
+end
+
+# Waits until ready gives back true, giving other tasks turns in between, so they can make it true
+func wait_until(ready: func(): bool)
+    while not ready()
+        # A short wait, so a check on something outside the program, like a download, doesn't keep the processor busy
+        wait_seconds(0.001)
+    end
+end
+
+# How many tasks other than this one are still going
+func tasks_left(): int
+    return tasks_left_besides(tasks_current)
+end
+
+# Waits until every other task has finished
+func wait_all()
+    if tasks_left() == 0
+        return
+    end
+    var task = tasks[tasks_current]
+    task.waits_for_all = true
+    task.wake = 0.0
+    tasks_go(tasks_pick())
+    task.waits_for_all = false
+end
+)JAMOLIBRARY";
     if (name == "term.jamo") return R"JAMOLIBRARY(# term: colors, tables, progress bars and menus for programs in the console. use "term.jamo"
 #
 # Colors use the codes every modern terminal understands. Windows' own console needs them turned on first, which

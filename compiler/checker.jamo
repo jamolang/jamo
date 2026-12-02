@@ -222,6 +222,8 @@ func is_builtin(name: string): bool
             return true
         case "jamo_frame"
             return true
+        case "jamo_task_switch"
+            return true
     end
     return false
 end
@@ -3164,6 +3166,12 @@ func Checker.check_builtin(place: int, given: [int]): int
     end
     if name == "jamo_frame"
         answer = TYPE_INT
+    end
+    if name == "jamo_task_switch"
+        # tasks.jamo: SwitchToFiber's address, the task to go to, where to note this stack, the list of waiting stacks
+        wanted = ["switch", "task", "place", "stacks"]
+        types = [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT]
+        answer = TYPE_NOTHING
     end
     var is_float = len(name) > 7 and slice(name, len(name) - 3, len(name) - 2) == "f"
     if starts_with(name, "peek_")

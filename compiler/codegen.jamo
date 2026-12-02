@@ -2194,6 +2194,19 @@ func Generator.write_builtin_call(e: Expr)
         out.hex("4889e8")
         return
     end
+    if name == "jamo_task_switch"
+        for i in 0..3
+            self.write_expression(e.inputs[i])
+            out.push_rax()
+        end
+        self.write_expression(e.inputs[3])
+        out.hex("4989c0")
+        out.pop_rdx()
+        out.hex("59")
+        out.pop_rax()
+        out.call(self.rt[R_TASK_SWITCH])
+        return
+    end
     if name == "memory"
         self.write_expression(e.inputs[0])
         out.mov_rcx_rax()

@@ -2637,7 +2637,7 @@ void write_cleaner_mark_word(Assembler& out, const Runtime& runtime, const Runti
     out.jump(runtime.run_error);
 }
 
-// Marks everything that's in use, starting from the whole stack, which holds every saved register. Uses a list instead of recursion, so long chains can't overflow the stack
+// Marks everything that's in use, starting from the whole stack, which holds every saved register, and every task's stack that's waiting. Uses a list instead of recursion, so long chains can't overflow the stack
 void write_cleaner_clean(Assembler& out, const Runtime& runtime, const RuntimeText& text) {
     const Label no_checks = out.new_label();
     const Label size_table = out.new_label();
@@ -2647,8 +2647,13 @@ void write_cleaner_clean(Assembler& out, const Runtime& runtime, const RuntimeTe
     const Label table_ready = out.new_label();
     const Label list_freed = out.new_label();
     const Label reuse_list = out.new_label();
+    const Label other_stack = out.new_label();
+    const Label top_known = out.new_label();
     const Label next_root = out.new_label();
     const Label roots_done = out.new_label();
+    const Label next_stack = out.new_label();
+    const Label next_stack_word = out.new_label();
+    const Label stacks_done = out.new_label();
     const Label next_to_look_at = out.new_label();
     const Label next_word = out.new_label();
     const Label all_marked = out.new_label();
@@ -2681,7 +2686,7 @@ void write_cleaner_clean(Assembler& out, const Runtime& runtime, const RuntimeTe
     out.bytes({0x55});  // push rbp
     out.bytes({0x48, 0x89, 0xE5});  // mov rbp, rsp
     out.bytes({0x48, 0x83, 0xE4, 0xF0});  // and rsp, -16
-    out.bytes({0x48, 0x83, 0xEC, 0x30});  // sub rsp, 48
+    out.bytes({0x48, 0x83, 0xEC, 0x40});  // sub rsp, 64
     out.lea_data(RBX, DataRef::Cleaner);
     out.bytes({0x48, 0xFF, 0x43, 0x58});  // inc qword ptr [rbx+88]
     out.bytes({0xF6, 0x43, 0x20, 0x02});  // test byte ptr [rbx+32], 2
@@ -2756,15 +2761,49 @@ void write_cleaner_clean(Assembler& out, const Runtime& runtime, const RuntimeTe
     out.bytes({0x48, 0x8B, 0x53, 0x38});  // mov rdx, qword ptr [rbx+56]
     out.call(runtime.cleaner_add_to_table);
     out.bytes({0x45, 0x31, 0xFF});  // xor r15d, r15d
+    out.bytes({0x48, 0x8B, 0x43, 0x28});  // mov rax, qword ptr [rbx+40]
+    out.bytes({0x65, 0x48, 0x8B, 0x0C, 0x25, 0x08, 0x00, 0x00, 0x00});  // mov rcx, qword ptr gs:[8]
+    out.bytes({0x48, 0x39, 0xC8});  // cmp rax, rcx
+    out.jump_if_above(other_stack);
+    out.bytes({0x65, 0x48, 0x3B, 0x04, 0x25, 0x10, 0x00, 0x00, 0x00});  // cmp rax, qword ptr gs:[16]
+    out.jump_if_at_least(top_known);
+    out.place(other_stack);
+    out.bytes({0x48, 0x89, 0xC8});  // mov rax, rcx
+    out.place(top_known);
+    out.bytes({0x48, 0x89, 0x44, 0x24, 0x30});  // mov qword ptr [rsp+48], rax
     out.bytes({0x48, 0x89, 0xE6});  // mov rsi, rsp
     out.place(next_root);
-    out.bytes({0x48, 0x3B, 0x73, 0x28});  // cmp rsi, qword ptr [rbx+40]
+    out.bytes({0x48, 0x3B, 0x74, 0x24, 0x30});  // cmp rsi, qword ptr [rsp+48]
     out.jump_if_at_least(roots_done);
     out.bytes({0x48, 0x8B, 0x06});  // mov rax, qword ptr [rsi]
     out.call(runtime.cleaner_mark_word);
     out.bytes({0x48, 0x83, 0xC6, 0x08});  // add rsi, 8
     out.jump(next_root);
     out.place(roots_done);
+    out.bytes({0x4C, 0x8B, 0x43, 0x30});  // mov r8, qword ptr [rbx+48]
+    out.bytes({0x4D, 0x85, 0xC0});  // test r8, r8
+    out.jump_if_equal(stacks_done);
+    out.bytes({0x48, 0xC7, 0x44, 0x24, 0x38, 0x00, 0x00, 0x00, 0x00});  // mov qword ptr [rsp+56], 0
+    out.place(next_stack);
+    out.bytes({0x4C, 0x8B, 0x43, 0x30});  // mov r8, qword ptr [rbx+48]
+    out.bytes({0x48, 0x8B, 0x44, 0x24, 0x38});  // mov rax, qword ptr [rsp+56]
+    out.bytes({0x49, 0x3B, 0x00});  // cmp rax, qword ptr [r8]
+    out.jump_if_at_least(stacks_done);
+    out.bytes({0x48, 0xC1, 0xE0, 0x04});  // shl rax, 4
+    out.bytes({0x49, 0x8B, 0x74, 0x00, 0x08});  // mov rsi, qword ptr [r8+rax+8]
+    out.bytes({0x49, 0x8B, 0x54, 0x00, 0x10});  // mov rdx, qword ptr [r8+rax+16]
+    out.bytes({0x48, 0xFF, 0x44, 0x24, 0x38});  // inc qword ptr [rsp+56]
+    out.bytes({0x48, 0x85, 0xF6});  // test rsi, rsi
+    out.jump_if_equal(next_stack);
+    out.bytes({0x48, 0x89, 0x54, 0x24, 0x30});  // mov qword ptr [rsp+48], rdx
+    out.place(next_stack_word);
+    out.bytes({0x48, 0x3B, 0x74, 0x24, 0x30});  // cmp rsi, qword ptr [rsp+48]
+    out.jump_if_at_least(next_stack);
+    out.bytes({0x48, 0x8B, 0x06});  // mov rax, qword ptr [rsi]
+    out.call(runtime.cleaner_mark_word);
+    out.bytes({0x48, 0x83, 0xC6, 0x08});  // add rsi, 8
+    out.jump(next_stack_word);
+    out.place(stacks_done);
     out.bytes({0x41, 0xBF, 0x01, 0x00, 0x00, 0x00});  // mov r15d, 1
     out.place(next_to_look_at);
     out.bytes({0x4C, 0x3B, 0x74, 0x24, 0x28});  // cmp r14, qword ptr [rsp+40]
@@ -2970,6 +3009,7 @@ void write_cleaner_clean(Assembler& out, const Runtime& runtime, const RuntimeTe
 
 // Walks up the stack, showing each function call that led here. The table holds pairs of 4-byte places: where a call returns to, and the words for that call
 void write_show_calls(Assembler& out, const Runtime& runtime, const RuntimeText& text) {
+    const Label calls_other_stack = out.new_label();
     const Label next_frame = out.new_label();
     const Label next_entry = out.new_label();
     const Label found_call = out.new_label();
@@ -2981,6 +3021,13 @@ void write_show_calls(Assembler& out, const Runtime& runtime, const RuntimeText&
     out.bytes({0x45, 0x31, 0xF6});  // xor r14d, r14d
     out.lea_data(RAX, DataRef::Cleaner);
     out.bytes({0x4C, 0x8B, 0x78, 0x28});  // mov r15, qword ptr [rax+40]
+    out.bytes({0x65, 0x48, 0x8B, 0x04, 0x25, 0x08, 0x00, 0x00, 0x00});  // mov rax, qword ptr gs:[8]
+    out.bytes({0x49, 0x39, 0xC7});  // cmp r15, rax
+    out.jump_if_above(calls_other_stack);
+    out.bytes({0x65, 0x4C, 0x3B, 0x3C, 0x25, 0x10, 0x00, 0x00, 0x00});  // cmp r15, qword ptr gs:[16]
+    out.jump_if_at_least(next_frame);
+    out.place(calls_other_stack);
+    out.bytes({0x4C, 0x8D, 0x78, 0xF0});  // lea r15, [rax-16]
     out.place(next_frame);
     out.bytes({0x4D, 0x85, 0xED});  // test r13, r13
     out.jump_if_equal(finished);
@@ -3079,11 +3126,56 @@ void write_trace_call(Assembler& out, const Runtime& runtime, const RuntimeText&
     out.bytes({0xC3});  // ret
 }
 
+// rax = SwitchToFiber's address, rcx = the task to go to, rdx = where to note this stack's rsp and its top, r8 = the list of waiting stacks for the cleaner: how many, then each one's rsp and top. Puts every register Jamo code may keep variables in on this stack first, with the newest try and the current line, so the cleaner finds them while it waits, and each task keeps its own
+void write_task_switch(Assembler& out, const Runtime& runtime, const RuntimeText& text) {
+    (void)text;
+    out.place(runtime.task_switch);
+    out.bytes({0x53});  // push rbx
+    out.bytes({0x56});  // push rsi
+    out.bytes({0x57});  // push rdi
+    out.bytes({0x41, 0x54});  // push r12
+    out.bytes({0x41, 0x55});  // push r13
+    out.bytes({0x41, 0x56});  // push r14
+    out.bytes({0x41, 0x57});  // push r15
+    out.bytes({0x55});  // push rbp
+    out.bytes({0x48, 0x89, 0xC3});  // mov rbx, rax
+    out.load_rax_data(DataRef::TryFrame);
+    out.bytes({0x50});  // push rax
+    out.load_rax_data(DataRef::CurrentLine);
+    out.bytes({0x50});  // push rax
+    out.bytes({0x48, 0x89, 0x22});  // mov qword ptr [rdx], rsp
+    out.bytes({0x65, 0x48, 0x8B, 0x04, 0x25, 0x08, 0x00, 0x00, 0x00});  // mov rax, qword ptr gs:[8]
+    out.bytes({0x48, 0x89, 0x42, 0x08});  // mov qword ptr [rdx+8], rax
+    out.lea_data(RAX, DataRef::Cleaner);
+    out.bytes({0x4C, 0x89, 0x40, 0x30});  // mov qword ptr [rax+48], r8
+    out.bytes({0x48, 0x89, 0xE5});  // mov rbp, rsp
+    out.bytes({0x48, 0x83, 0xE4, 0xF0});  // and rsp, -16
+    out.bytes({0x48, 0x83, 0xEC, 0x20});  // sub rsp, 32
+    out.bytes({0x49, 0x89, 0xDB});  // mov r11, rbx
+    out.call_r11();
+    out.bytes({0x48, 0x89, 0xEC});  // mov rsp, rbp
+    out.bytes({0x58});  // pop rax
+    out.lea_data(RCX, DataRef::CurrentLine);
+    out.bytes({0x48, 0x89, 0x01});  // mov qword ptr [rcx], rax
+    out.bytes({0x58});  // pop rax
+    out.lea_data(RCX, DataRef::TryFrame);
+    out.bytes({0x48, 0x89, 0x01});  // mov qword ptr [rcx], rax
+    out.bytes({0x5D});  // pop rbp
+    out.bytes({0x41, 0x5F});  // pop r15
+    out.bytes({0x41, 0x5E});  // pop r14
+    out.bytes({0x41, 0x5D});  // pop r13
+    out.bytes({0x41, 0x5C});  // pop r12
+    out.bytes({0x5F});  // pop rdi
+    out.bytes({0x5E});  // pop rsi
+    out.bytes({0x5B});  // pop rbx
+    out.bytes({0xC3});  // ret
+}
+
 }  // namespace
 
 Runtime make_runtime_labels(Assembler& out) {
     Runtime runtime;
-    for (Label* label : {&runtime.exit, &runtime.write, &runtime.raw_alloc, &runtime.format_int, &runtime.make_string, &runtime.print_int, &runtime.int_to_string, &runtime.bool_to_string, &runtime.print_bool, &runtime.print_string, &runtime.join_strings, &runtime.join_many, &runtime.strings_equal, &runtime.error_text, &runtime.file_name_of, &runtime.run_error, &runtime.stop_with_error, &runtime.divide_by_zero, &runtime.out_of_memory, &runtime.format_float, &runtime.print_float, &runtime.float_to_string, &runtime.float_to_int, &runtime.float_mod, &runtime.builder_start, &runtime.builder_add, &runtime.builder_add_string, &runtime.builder_to_string, &runtime.builder_add_int, &runtime.index_error, &runtime.string_at, &runtime.new_array, &runtime.array_add, &runtime.array_pop, &runtime.array_address, &runtime.array_at, &runtime.builder_add_float, &runtime.builder_add_bool, &runtime.builder_add_quoted, &runtime.builder_print, &runtime.show_enter, &runtime.show_leave, &runtime.text_error, &runtime.string_to_int, &runtime.big_times_ten, &runtime.big_double, &runtime.big_compare, &runtime.big_subtract, &runtime.string_to_float, &runtime.string_to_float_body, &runtime.big_subtract_clear, &runtime.to_wide, &runtime.to_wide_body, &runtime.read_whole_file, &runtime.read_whole_file_body, &runtime.write_whole_file, &runtime.write_whole_file_body, &runtime.file_exists, &runtime.stdin_refill, &runtime.read_line, &runtime.builder_add_byte, &runtime.builder_add_letter, &runtime.get_args, &runtime.get_args_body, &runtime.add_backslash_run, &runtime.raw_free, &runtime.alloc, &runtime.alloc_text, &runtime.alloc_block, &runtime.alloc_again, &runtime.alloc_take, &runtime.alloc_slow, &runtime.cleaner_start, &runtime.cleaner_verify, &runtime.cleaner_add_to_table, &runtime.cleaner_mark_word, &runtime.cleaner_clean, &runtime.show_calls, &runtime.trace_call}) *label = out.new_label();
+    for (Label* label : {&runtime.exit, &runtime.write, &runtime.raw_alloc, &runtime.format_int, &runtime.make_string, &runtime.print_int, &runtime.int_to_string, &runtime.bool_to_string, &runtime.print_bool, &runtime.print_string, &runtime.join_strings, &runtime.join_many, &runtime.strings_equal, &runtime.error_text, &runtime.file_name_of, &runtime.run_error, &runtime.stop_with_error, &runtime.divide_by_zero, &runtime.out_of_memory, &runtime.format_float, &runtime.print_float, &runtime.float_to_string, &runtime.float_to_int, &runtime.float_mod, &runtime.builder_start, &runtime.builder_add, &runtime.builder_add_string, &runtime.builder_to_string, &runtime.builder_add_int, &runtime.index_error, &runtime.string_at, &runtime.new_array, &runtime.array_add, &runtime.array_pop, &runtime.array_address, &runtime.array_at, &runtime.builder_add_float, &runtime.builder_add_bool, &runtime.builder_add_quoted, &runtime.builder_print, &runtime.show_enter, &runtime.show_leave, &runtime.text_error, &runtime.string_to_int, &runtime.big_times_ten, &runtime.big_double, &runtime.big_compare, &runtime.big_subtract, &runtime.string_to_float, &runtime.string_to_float_body, &runtime.big_subtract_clear, &runtime.to_wide, &runtime.to_wide_body, &runtime.read_whole_file, &runtime.read_whole_file_body, &runtime.write_whole_file, &runtime.write_whole_file_body, &runtime.file_exists, &runtime.stdin_refill, &runtime.read_line, &runtime.builder_add_byte, &runtime.builder_add_letter, &runtime.get_args, &runtime.get_args_body, &runtime.add_backslash_run, &runtime.raw_free, &runtime.alloc, &runtime.alloc_text, &runtime.alloc_block, &runtime.alloc_again, &runtime.alloc_take, &runtime.alloc_slow, &runtime.cleaner_start, &runtime.cleaner_verify, &runtime.cleaner_add_to_table, &runtime.cleaner_mark_word, &runtime.cleaner_clean, &runtime.show_calls, &runtime.trace_call, &runtime.task_switch}) *label = out.new_label();
     return runtime;
 }
 
@@ -3167,4 +3259,5 @@ void write_runtime(Assembler& out, const Runtime& runtime, const RuntimeText& te
     write_cleaner_clean(out, runtime, text);
     write_show_calls(out, runtime, text);
     write_trace_call(out, runtime, text);
+    write_task_switch(out, runtime, text);
 }

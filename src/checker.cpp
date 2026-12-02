@@ -2058,7 +2058,7 @@ private:
 
     static bool is_builtin(const std::string& name) {
         static const char* const names[] = {"input", "args", "read_file", "write_file", "exists", "fail", "byte", "callback", "wide", "memory", "memory_text",
-            "peek_i64", "peek_i32", "peek_u16", "peek_u8", "peek_f64", "peek_f32", "poke_i64", "poke_i32", "poke_u16", "poke_u8", "poke_f64", "poke_f32", "hash_of", "jamo_frame"};
+            "peek_i64", "peek_i32", "peek_u16", "peek_u8", "peek_f64", "peek_f32", "poke_i64", "poke_i32", "poke_u16", "poke_u8", "poke_f64", "poke_f32", "hash_of", "jamo_frame", "jamo_task_switch"};
         return std::find(std::begin(names), std::end(names), name) != std::end(names);
     }
 
@@ -2124,6 +2124,12 @@ private:
             answer = Type::Int;
         }
         if (name == "jamo_frame") answer = Type::Int;
+        if (name == "jamo_task_switch") {
+            // tasks.jamo: SwitchToFiber's address, the task to go to, where to note this stack, the list of waiting stacks
+            wanted = {"switch", "task", "place", "stacks"};
+            types = std::vector<Type>{Type::Int, Type::Int, Type::Int, Type::Int};
+            answer = Type::Nothing;
+        }
         const bool is_float = name.size() > 7 && name.substr(name.size() - 3, 1) == "f";
         if (name.rfind("peek_", 0) == 0) {
             wanted = {"address", "offset"};

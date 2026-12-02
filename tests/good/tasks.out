@@ -1,0 +1,18 @@
+0
+2
+a 0
+b 0
+a 1
+b 1
+a 2
+deep 5000
+2
+task 7 caught: index 7 is outside this array, which has 3 items
+box 0: 60 items, 230 letters, total 1890
+box 1: 60 items, 230 letters, total 1890
+box 2: 60 items, 230 letters, total 1890
+box 3: 60 items, 230 letters, total 1890
+box 4: 60 items, 230 letters, total 1890
+finished 5
+short tasks 2000
+0
