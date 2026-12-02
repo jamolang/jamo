@@ -4,6 +4,7 @@ What changed in each version of Jamo.
 
 ## Not released yet
 
+- **A package list.** `jamo packages` shows the libraries in the list at [jamolang/packages](https://github.com/jamolang/packages), `jamo packages game` searches it, and `jamo get tween` downloads one by name (a close miss gets "Did you mean...?"). The list is a file on GitHub, so there's no server, and anyone can add a library with a pull request. The first package is `tween`: easing curves and tweens for smooth movement in games.
 - **Enum members can carry values.** `CIRCLE(radius: float)` in an enum makes `Shape.CIRCLE(2.0)`, and `case Shape.CIRCLE(r)` in a `match` takes the radius out into `r` (`_` skips one). Each member carries its own things, a member can carry the enum it's in for trees, and these enums can have functions like structs. `print` shows `Shape.CIRCLE(2.0)`, and the debugger and VS Code know them too.
 - A struct or enum from a file used with `as` printed as `Box (in geo.jamo){size: 2}`. It now prints as `Box{size: 2}`.
 - The debugger looks inside structs and arrays as deep as you like: in VS Code, click the arrow by one in the Variables panel to open it, and hover or type `hero.pos.x` or `items[2]` in the Debug Console. In `jamo debug`, `p hero.pos.x` and `p items[2]` work, and `p` on a struct or array lists what's inside it.

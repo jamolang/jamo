@@ -1323,6 +1323,16 @@ When someone downloads an `.exe` from the internet, Windows may show "Windows pr
 
 ### Sharing a library, and using other people's
 
+`jamo packages` shows the package list, the libraries `jamo get` knows by name, and `jamo packages game` finds the ones about games. `jamo get tween` downloads one:
+
+```
+jamo get tween
+Got 1 file from jamolang/tween into packages/tween
+Use it with: use "packages/tween/tween.jamo"
+```
+
+The list lives on GitHub at [jamolang/packages](https://github.com/jamolang/packages), so there's no server to go down. To put your own library on it, open a pull request there that adds one line.
+
 `jamo get someone/project` downloads a library from a public GitHub project into a `packages` folder beside where you run it, and says the `use` line to write:
 
 ```

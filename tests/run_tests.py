@@ -790,6 +790,9 @@ def test_get_command(work):
     put("sam/sneaky/HEAD/ok.jamo", "func ok(): int\n    return 1\nend\n")
     put("sam/halfway/HEAD/jamo-package.txt", "here.jamo\nmissing.jamo\n")
     put("sam/halfway/HEAD/here.jamo", "func here(): int\n    return 1\nend\n")
+    # The package list, with a note, a blank line and lines that aren't packages, which are left out
+    put("jamolang/packages/HEAD/packages.txt", "# name | project | what it does\n\nshapes | sam/shapes | Areas of squares and other shapes\n"
+        "greet | sam/greet | Says hi to people\nbroken line\nbad name! | sam/x | nope\nup | ../sam | nope\n")
 
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -818,9 +821,27 @@ def test_get_command(work):
         report("jamo get saves nothing when one listed file is missing", got.returncode == 1 and "missing.jamo" in got.stderr and "404" in got.stderr and not (folder / "packages" / "halfway").exists(), f"{got.returncode} {got.stderr}")
         got = run([str(JAMO), "get", "sam/nowhere"], cwd=folder, env=env)
         report("jamo get says when a project isn't there", got.returncode == 1 and "nowhere" in got.stderr and "404" in got.stderr, f"{got.returncode} {got.stderr}")
-        for spec in ("shapes", "sam/shapes/extra", "../x/y", "sam/.hidden", "sam/sp ace", "/shapes"):
+        for spec in ("sam/shapes/extra", "../x/y", "sam/.hidden", "sam/sp ace", "/shapes", ".hidden", "sp ace"):
             got = run([str(JAMO), "get", spec], cwd=folder, env=env)
-            report(f"jamo get refuses the name {spec!r}", got.returncode == 1 and "jamo get needs a GitHub name and project" in got.stderr, f"{got.returncode} {got.stderr}")
+            report(f"jamo get refuses the name {spec!r}", got.returncode == 1 and "jamo get needs a package's name, like jamo get tween, or a GitHub name and project" in got.stderr, f"{got.returncode} {got.stderr}")
+        # The package list
+        other = work / "get by name"
+        other.mkdir()
+        got = run([str(JAMO), "get", "shapes"], cwd=other, env=env)
+        report("jamo get finds a package by its name in the list", got.returncode == 0 and (other / "packages" / "shapes" / "area.jamo").exists() and "Got 2 files from sam/shapes" in got.stdout, f"{got.returncode} {got.stdout} {got.stderr}")
+        got = run([str(JAMO), "get", "shapez"], cwd=other, env=env)
+        report("jamo get says when a name isn't in the list, and suggests a close one", got.returncode == 1 and got.stderr.startswith("There's no package called shapez in the list. Did you mean shapes?"), f"{got.returncode} {got.stderr}")
+        got = run([str(JAMO), "packages"], cwd=other, env=env)
+        want = "  shapes  Areas of squares and other shapes (sam/shapes)\n  greet   Says hi to people (sam/greet)\nGet one with: jamo get NAME\n"
+        report("jamo packages shows the list, lined up, leaving out lines that aren't packages", got.returncode == 0 and clean(got.stdout) == want, f"{got.returncode} {got.stdout!r} {got.stderr}")
+        got = run([str(JAMO), "packages", "HI"], cwd=other, env=env)
+        report("jamo packages WORD finds packages by name or words, any case", got.returncode == 0 and clean(got.stdout) == "  greet  Says hi to people (sam/greet)\nGet one with: jamo get NAME\n", f"{got.stdout!r}")
+        got = run([str(JAMO), "packages", "rocket"], cwd=other, env=env)
+        report("jamo packages says when nothing matches", got.returncode == 0 and clean(got.stdout) == "No package in the list has rocket in it. jamo packages shows them all.\n", f"{got.stdout!r}")
+        got = run([str(JAMO), "packages"], cwd=other, env={**env, "JAMO_PACKAGE_SITE": env["JAMO_PACKAGE_SITE"] + "/nowhere"})
+        report("jamo packages says when it can't get the list", got.returncode == 1 and "I couldn't get the package list" in got.stderr and "404" in got.stderr, f"{got.returncode} {got.stderr}")
+        got = run([str(CPP_JAMO), "packages"], cwd=other, env=env)
+        report("the C++ backup says to use jamo.exe for jamo packages", got.returncode == 1 and "jamo.exe" in got.stderr, got.stderr)
         got = run([str(CPP_JAMO), "get", "sam/shapes"], cwd=folder, env=env)
         report("the C++ backup says to use jamo.exe for jamo get", got.returncode == 1 and "jamo.exe" in got.stderr, got.stderr)
     finally:

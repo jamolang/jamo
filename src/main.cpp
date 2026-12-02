@@ -49,7 +49,8 @@ const char* const USAGE =
     "  jamo new --game name   Makes it with a small window game to start from instead\n"
     "  jamo fmt file.jamo     Tidies the indentation and spacing, without changing what it does\n"
     "  jamo doc file.jamo     Writes a web page of its functions, structs and comments. Works on gfx.jamo and the other libraries too\n"
-    "  jamo get someone/project   Downloads a library someone shared on GitHub into packages\n"
+    "  jamo get name          Downloads a package from the package list into packages. Or: jamo get someone/project\n"
+    "  jamo packages          Shows the package list. jamo packages word finds the ones about word\n"
     "  jamo version           Shows which Jamo this is\n"
     "  jamo help              Shows this\n";
 // The game jamo new --game starts from: a player that moves, a coin to catch, and a score
@@ -804,6 +805,10 @@ int wmain(int count, wchar_t** words) {
         }
         if (count == 3 && command == L"doc") {
             std::fputs("The C++ backup can't make docs. Use jamo.exe, the compiler written in Jamo, for jamo doc.\n", stderr);
+            return FAILED;
+        }
+        if (count <= 3 && command == L"packages") {
+            std::fputs("The C++ backup can't download packages. Use jamo.exe, the compiler written in Jamo, for jamo packages.\n", stderr);
             return FAILED;
         }
         if (count == 3 && command == L"get") {
