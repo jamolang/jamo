@@ -1,0 +1,227 @@
+# n % d == 0 in an if checks divisibility without working out the remainder. Each line is one d, with a 1
+# for each n it divides, worked out by Python
+func main()
+    var numbers = [0, 1, -1, 2, -2, 3, -3, 6, -6, 7, 10, -10, 12, 100, -100, 1000, 999999, 1000000, -9223372036854775807 - 1, -9223372036854775807, 9223372036854775807, 9223372036854775806, 4611686018427387904, -4611686018427387904, 3003, 4611686018427387905, 2147483648, 4294967296, -2147483648, 8261657684473197624, -1940164072735634121, -8332644676416592816, 5926464585665818419, -7486979218489765845, 1527169275425311224, 7557706015166760053, -5262889593322647819, -7637925360916934440, -1509457273540090022, -4783923260488021105, 941655628529072089, -1572, -10548, 8316, 1896, -8964, 11280]
+    var line = ""
+    line = ""
+    for n in numbers
+        if n % 2 == 0
+            line += "1"
+        elif n % 2 != 0
+            line += "0"
+        end
+    end
+    print(f"2 {line}")
+    line = ""
+    for n in numbers
+        if n % 3 == 0
+            line += "1"
+        elif n % 3 != 0
+            line += "0"
+        end
+    end
+    print(f"3 {line}")
+    line = ""
+    for n in numbers
+        if n % 4 == 0
+            line += "1"
+        elif n % 4 != 0
+            line += "0"
+        end
+    end
+    print(f"4 {line}")
+    line = ""
+    for n in numbers
+        if n % 5 == 0
+            line += "1"
+        elif n % 5 != 0
+            line += "0"
+        end
+    end
+    print(f"5 {line}")
+    line = ""
+    for n in numbers
+        if n % 6 == 0
+            line += "1"
+        elif n % 6 != 0
+            line += "0"
+        end
+    end
+    print(f"6 {line}")
+    line = ""
+    for n in numbers
+        if n % 7 == 0
+            line += "1"
+        elif n % 7 != 0
+            line += "0"
+        end
+    end
+    print(f"7 {line}")
+    line = ""
+    for n in numbers
+        if n % 8 == 0
+            line += "1"
+        elif n % 8 != 0
+            line += "0"
+        end
+    end
+    print(f"8 {line}")
+    line = ""
+    for n in numbers
+        if n % 9 == 0
+            line += "1"
+        elif n % 9 != 0
+            line += "0"
+        end
+    end
+    print(f"9 {line}")
+    line = ""
+    for n in numbers
+        if n % 10 == 0
+            line += "1"
+        elif n % 10 != 0
+            line += "0"
+        end
+    end
+    print(f"10 {line}")
+    line = ""
+    for n in numbers
+        if n % 12 == 0
+            line += "1"
+        elif n % 12 != 0
+            line += "0"
+        end
+    end
+    print(f"12 {line}")
+    line = ""
+    for n in numbers
+        if n % 16 == 0
+            line += "1"
+        elif n % 16 != 0
+            line += "0"
+        end
+    end
+    print(f"16 {line}")
+    line = ""
+    for n in numbers
+        if n % 24 == 0
+            line += "1"
+        elif n % 24 != 0
+            line += "0"
+        end
+    end
+    print(f"24 {line}")
+    line = ""
+    for n in numbers
+        if n % 100 == 0
+            line += "1"
+        elif n % 100 != 0
+            line += "0"
+        end
+    end
+    print(f"100 {line}")
+    line = ""
+    for n in numbers
+        if n % 1000 == 0
+            line += "1"
+        elif n % 1000 != 0
+            line += "0"
+        end
+    end
+    print(f"1000 {line}")
+    line = ""
+    for n in numbers
+        if n % 1024 == 0
+            line += "1"
+        elif n % 1024 != 0
+            line += "0"
+        end
+    end
+    print(f"1024 {line}")
+    line = ""
+    for n in numbers
+        if n % 999999 == 0
+            line += "1"
+        elif n % 999999 != 0
+            line += "0"
+        end
+    end
+    print(f"999999 {line}")
+    line = ""
+    for n in numbers
+        if n % 1000000 == 0
+            line += "1"
+        elif n % 1000000 != 0
+            line += "0"
+        end
+    end
+    print(f"1000000 {line}")
+    line = ""
+    for n in numbers
+        if n % 2147483648 == 0
+            line += "1"
+        elif n % 2147483648 != 0
+            line += "0"
+        end
+    end
+    print(f"2147483648 {line}")
+    line = ""
+    for n in numbers
+        if n % 4294967296 == 0
+            line += "1"
+        elif n % 4294967296 != 0
+            line += "0"
+        end
+    end
+    print(f"4294967296 {line}")
+    line = ""
+    for n in numbers
+        if n % 4611686018427387904 == 0
+            line += "1"
+        elif n % 4611686018427387904 != 0
+            line += "0"
+        end
+    end
+    print(f"4611686018427387904 {line}")
+    line = ""
+    for n in numbers
+        if n % 4611686018427387905 == 0
+            line += "1"
+        elif n % 4611686018427387905 != 0
+            line += "0"
+        end
+    end
+    print(f"4611686018427387905 {line}")
+    line = ""
+    for n in numbers
+        if n % 9223372036854775807 == 0
+            line += "1"
+        elif n % 9223372036854775807 != 0
+            line += "0"
+        end
+    end
+    print(f"9223372036854775807 {line}")
+    line = ""
+    for n in numbers
+        if n % 3003 == 0
+            line += "1"
+        elif n % 3003 != 0
+            line += "0"
+        end
+    end
+    print(f"3003 {line}")
+    var count = 0
+    for n in 0..1000
+        if n / 4 % 2 == 0 and n / 3 % 5 != 0
+            count += 1
+        end
+    end
+    print(count)
+    var steps = 0
+    var k = 1
+    while k % 1024 != 0
+        k = k * 2
+        steps += 1
+    end
+    print(steps)
+end

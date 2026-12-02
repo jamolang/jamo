@@ -405,6 +405,14 @@ private:
             out.jump_when(jump_when ? jump_if_true : static_cast<uint8_t>(jump_if_true ^ 1), target);
             return;
         }
+        int64_t divisor = 0;
+        if (optimizing && divisibility_test(condition, divisor)) {
+            write_expression(*condition.left->left);
+            const uint8_t divisible = write_divisibility(divisor);
+            const uint8_t jump_if_true = condition.op == BinaryOp::Equal ? divisible : static_cast<uint8_t>(divisible ^ 1);
+            out.jump_when(jump_when ? jump_if_true : static_cast<uint8_t>(jump_if_true ^ 1), target);
+            return;
+        }
         if (optimizing && is_int_comparison(condition)) {
             const int reg = register_name(*condition.left);
             const int other = register_name(*condition.right);
@@ -2093,6 +2101,50 @@ private:
     }
 
     // rax = the number. Leaves the answer in rax
+    // n % d == 0 or != 0, for a constant d of 2 or more
+    bool divisibility_test(const Expr& condition, int64_t& divisor) {
+        if (condition.kind != ExprKind::Binary || (condition.op != BinaryOp::Equal && condition.op != BinaryOp::NotEqual)) return false;
+        const Expr& left = *condition.left;
+        if (left.kind != ExprKind::Binary || left.op != BinaryOp::Remainder || left.left->type != Type::Int) return false;
+        int64_t zero = 1;
+        return constant_of(*condition.right, zero) && zero == 0 && constant_of(*left.right, divisor) && divisor >= 2;
+    }
+
+    // rax = n. Sets the flags for whether d divides n, without working out the remainder, and answers with the jump
+    // that's taken when it does. A power of 2 tests n's low bits. Any other d = odd x 2^k multiplies n by the inverse of
+    // odd, adds, rotates right by k and compares: d divides n just when that's at most 2 x (2^63 - 1) / d, unsigned
+    // (Hacker's Delight 10-17)
+    uint8_t write_divisibility(int64_t d) {
+        const uint64_t u = static_cast<uint64_t>(d);
+        if ((u & (u - 1)) == 0) {
+            if (u - 1 <= static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
+                out.bytes({0x48, 0xA9});                      // test rax, the low bits
+                out.int32(static_cast<int32_t>(u - 1));
+            } else {
+                out.mov_r11_value(static_cast<int64_t>(u - 1));
+                out.bytes({0x4C, 0x85, 0xD8});                // test rax, r11
+            }
+            return 0x84;                                      // equal
+        }
+        int k = 0;
+        uint64_t odd = u;
+        while ((odd & 1) == 0) {
+            odd >>= 1;
+            k++;
+        }
+        uint64_t inverse = odd;
+        for (int i = 0; i < 5; i++) inverse *= 2 - odd * inverse;
+        const uint64_t q = ((UINT64_C(1) << 63) - 1) / u;
+        out.mov_r11_value(static_cast<int64_t>(inverse));
+        out.bytes({0x49, 0x0F, 0xAF, 0xC3});                  // imul rax, r11
+        out.mov_r11_value(static_cast<int64_t>(q << k));
+        out.bytes({0x4C, 0x01, 0xD8});                        // add rax, r11
+        if (k > 0) out.bytes({0x48, 0xC1, 0xC8, static_cast<uint8_t>(k)});  // ror rax, k
+        out.mov_r11_value(static_cast<int64_t>(2 * q));
+        out.bytes({0x4C, 0x39, 0xD8});                        // cmp rax, r11
+        return 0x86;                                          // below or equal
+    }
+
     void write_divide_by_constant(int64_t d, bool remainder) {
         const Magic magic = magic_for(d);
         out.mov_r8_rax();

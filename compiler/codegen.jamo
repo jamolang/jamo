@@ -689,6 +689,24 @@ func Generator.write_jump(place: int, jump_when: bool, target: int)
         end
         return
     end
+    if self.optimizing and self.divisibility_test(condition)
+        # Writing the left side can use self.bits, so the divisor is kept first
+        var divisor = self.bits
+        self.write_expression(self.ex(condition.left).left)
+        var divisible = self.write_divisibility(divisor)
+        var jump_if_true = divisible
+        if condition.op != OP_EQUAL
+            jump_if_true = divisible + 1
+        end
+        if jump_when
+            out.jump_when(jump_if_true, target)
+        elif jump_if_true % 2 == 0
+            out.jump_when(jump_if_true + 1, target)
+        else
+            out.jump_when(jump_if_true - 1, target)
+        end
+        return
+    end
     if self.optimizing and self.is_int_comparison(condition)
         var reg = self.register_name(condition.left)
         var other = self.register_name(condition.right)
@@ -2683,6 +2701,63 @@ end
 
 # A number to multiply by and a shift that give the same answer as dividing by d, for d of 2 or more,
 # from Hacker's Delight. The numbers are unsigned 64-bit ones, as in the C++
+# n % d == 0 or != 0, for a constant d of 2 or more, which it leaves in self.bits
+func Generator.divisibility_test(condition: Expr): bool
+    if condition.kind != EX_BINARY or (condition.op != OP_EQUAL and condition.op != OP_NOT_EQUAL)
+        return false
+    end
+    var left = self.ex(condition.left)
+    if left.kind != EX_BINARY or left.op != OP_REMAINDER or self.ex(left.left).type != TYPE_INT
+        return false
+    end
+    if not self.constant_of(condition.right) or self.bits != 0
+        return false
+    end
+    return self.constant_of(left.right) and self.bits >= 2
+end
+
+# rax = n. Sets the flags for whether d divides n, without working out the remainder, and answers with the jump that's
+# taken when it does. A power of 2 tests n's low bits. Any other d = odd x 2^k multiplies n by the inverse of odd, adds,
+# rotates right by k and compares: d divides n just when that's at most 2 x (2^63 - 1) / d, unsigned (Hacker's
+# Delight 10-17)
+func Generator.write_divisibility(d: int): int
+    var out = self.out
+    var odd = d
+    var k = 0
+    var power = 1
+    while odd % 2 == 0
+        odd = odd / 2
+        k += 1
+        power *= 2
+    end
+    if odd == 1
+        if d - 1 <= 2147483647
+            out.hex("48a9")
+            out.int32(d - 1)
+        else
+            out.mov_r11_value(d - 1)
+            out.hex("4c85d8")
+        end
+        return 132
+    end
+    var inverse = odd
+    for i in 0..5
+        inverse = inverse * (2 - odd * inverse)
+    end
+    var q = 9223372036854775807 / d
+    out.mov_r11_value(inverse)
+    out.hex("490fafc3")
+    out.mov_r11_value(q * power)
+    out.hex("4c01d8")
+    if k > 0
+        out.hex("48c1c8")
+        out.byte(k)
+    end
+    out.mov_r11_value(2 * q)
+    out.hex("4c39d8")
+    return 134
+end
+
 func Generator.write_divide_by_constant(d: int, remainder: bool)
     var two63 = SIGN_BIT
     var anc = two63 - 1 - (two63 - unsigned_divide(two63, d) * d)

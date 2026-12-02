@@ -18,38 +18,38 @@
 <line x1="700.0" y1="60" x2="700.0" y2="466" stroke="#d0d4d8"/>
 <text x="700.0" y="484" text-anchor="middle" fill="#4a4f55">10</text>
 <text x="218" y="100" text-anchor="end" fill="#1b1b1b">Recursion (fib 35)</text>
-<rect x="230" y="66" width="193.3" height="16" rx="2" fill="#d9480f"/>
-<text x="429.3" y="79" fill="#1b1b1b">0.04</text>
-<rect x="230" y="86" width="128.7" height="16" rx="2" fill="#5c6c7c"/>
-<text x="364.7" y="99" fill="#1b1b1b">0.01</text>
-<rect x="230" y="106" width="345.5" height="16" rx="2" fill="#2f6fb0"/>
-<text x="581.5" y="119" fill="#1b1b1b">0.87</text>
+<rect x="230" y="66" width="192.7" height="16" rx="2" fill="#d9480f"/>
+<text x="428.7" y="79" fill="#1b1b1b">0.04</text>
+<rect x="230" y="86" width="131.8" height="16" rx="2" fill="#5c6c7c"/>
+<text x="367.8" y="99" fill="#1b1b1b">0.01</text>
+<rect x="230" y="106" width="346.9" height="16" rx="2" fill="#2f6fb0"/>
+<text x="582.9" y="119" fill="#1b1b1b">0.90</text>
 <text x="218" y="180" text-anchor="end" fill="#1b1b1b">Loops (100 million)</text>
-<rect x="230" y="146" width="213.7" height="16" rx="2" fill="#d9480f"/>
-<text x="449.7" y="159" fill="#1b1b1b">0.07</text>
-<rect x="230" y="166" width="204.4" height="16" rx="2" fill="#5c6c7c"/>
-<text x="440.4" y="179" fill="#1b1b1b">0.05</text>
-<rect x="230" y="186" width="435.0" height="16" rx="2" fill="#2f6fb0"/>
-<text x="671.0" y="199" fill="#1b1b1b">5.04</text>
+<rect x="230" y="146" width="195.3" height="16" rx="2" fill="#d9480f"/>
+<text x="431.3" y="159" fill="#1b1b1b">0.05</text>
+<rect x="230" y="166" width="205.2" height="16" rx="2" fill="#5c6c7c"/>
+<text x="441.2" y="179" fill="#1b1b1b">0.06</text>
+<rect x="230" y="186" width="436.3" height="16" rx="2" fill="#2f6fb0"/>
+<text x="672.3" y="199" fill="#1b1b1b">5.17</text>
 <text x="218" y="260" text-anchor="end" fill="#1b1b1b">Array math (20 million)</text>
-<rect x="230" y="226" width="181.5" height="16" rx="2" fill="#d9480f"/>
-<text x="417.5" y="239" fill="#1b1b1b">0.04</text>
-<rect x="230" y="246" width="106.0" height="16" rx="2" fill="#5c6c7c"/>
-<text x="342.0" y="259" fill="#1b1b1b">0.01</text>
-<rect x="230" y="266" width="395.6" height="16" rx="2" fill="#2f6fb0"/>
-<text x="631.6" y="279" fill="#1b1b1b">2.33</text>
+<rect x="230" y="226" width="183.9" height="16" rx="2" fill="#d9480f"/>
+<text x="419.9" y="239" fill="#1b1b1b">0.04</text>
+<rect x="230" y="246" width="105.9" height="16" rx="2" fill="#5c6c7c"/>
+<text x="341.9" y="259" fill="#1b1b1b">0.01</text>
+<rect x="230" y="266" width="397.2" height="16" rx="2" fill="#2f6fb0"/>
+<text x="633.2" y="279" fill="#1b1b1b">2.40</text>
 <text x="218" y="340" text-anchor="end" fill="#1b1b1b">Game particles (5,000 x 1,000)</text>
-<rect x="230" y="306" width="174.4" height="16" rx="2" fill="#d9480f"/>
-<text x="410.4" y="319" fill="#1b1b1b">0.03</text>
-<rect x="230" y="326" width="115.9" height="16" rx="2" fill="#5c6c7c"/>
-<text x="351.9" y="339" fill="#1b1b1b">0.01</text>
-<rect x="230" y="346" width="347.3" height="16" rx="2" fill="#2f6fb0"/>
-<text x="583.3" y="359" fill="#1b1b1b">0.90</text>
+<rect x="230" y="306" width="177.9" height="16" rx="2" fill="#d9480f"/>
+<text x="413.9" y="319" fill="#1b1b1b">0.03</text>
+<rect x="230" y="326" width="120.3" height="16" rx="2" fill="#5c6c7c"/>
+<text x="356.3" y="339" fill="#1b1b1b">0.01</text>
+<rect x="230" y="346" width="349.6" height="16" rx="2" fill="#2f6fb0"/>
+<text x="585.6" y="359" fill="#1b1b1b">0.95</text>
 <text x="218" y="420" text-anchor="end" fill="#1b1b1b">Text joining (3 million)</text>
-<rect x="230" y="386" width="249.9" height="16" rx="2" fill="#d9480f"/>
-<text x="485.9" y="399" fill="#1b1b1b">0.13</text>
-<rect x="230" y="406" width="267.2" height="16" rx="2" fill="#5c6c7c"/>
-<text x="503.2" y="419" fill="#1b1b1b">0.19</text>
-<rect x="230" y="426" width="325.0" height="16" rx="2" fill="#2f6fb0"/>
-<text x="561.0" y="439" fill="#1b1b1b">0.58</text>
+<rect x="230" y="386" width="252.4" height="16" rx="2" fill="#d9480f"/>
+<text x="488.4" y="399" fill="#1b1b1b">0.14</text>
+<rect x="230" y="406" width="268.5" height="16" rx="2" fill="#5c6c7c"/>
+<text x="504.5" y="419" fill="#1b1b1b">0.19</text>
+<rect x="230" y="426" width="326.1" height="16" rx="2" fill="#2f6fb0"/>
+<text x="562.1" y="439" fill="#1b1b1b">0.60</text>
 </svg>

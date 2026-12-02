@@ -209,13 +209,13 @@ Jamo writes real machine code, the same kind a C compiler makes. The same five p
 
 | Test | Jamo | C (gcc -O2) | Python | Jamo vs Python |
 |---|---|---|---|---|
-| Recursion (Fibonacci 35) | 0.044 s | 0.012 s | 0.87 s | 20x faster |
-| A loop 100 million times | 0.066 s | 0.055 s | 5.04 s | 76x faster |
-| Array math | 0.035 s | 0.008 s | 2.33 s | 66x faster |
-| A game-like test (5,000 particles) | 0.031 s | 0.010 s | 0.90 s | 29x faster |
-| Joining text 3 million times | 0.134 s | 0.188 s | 0.58 s | 4x faster |
+| Recursion (Fibonacci 35) | 0.044 s | 0.013 s | 0.90 s | 21x faster |
+| A loop 100 million times | 0.046 s | 0.056 s | 5.17 s | 113x faster |
+| Array math | 0.037 s | 0.008 s | 2.40 s | 65x faster |
+| A game-like test (5,000 particles) | 0.033 s | 0.011 s | 0.95 s | 29x faster |
+| Joining text 3 million times | 0.141 s | 0.193 s | 0.60 s | 4x faster |
 
-C is still faster at number crunching, about 1.2 to 4 times, since its compiler does many more tricks. Jamo wins at joining text because it hands out small blocks of memory itself. Run `python bench/run_bench.py` to time it on your PC: it checks that all three languages print the same answers, and redraws the chart.
+C is still faster at most number crunching, about 3 to 4 times, since its compiler does many more tricks. Jamo wins the loop, which checks `i % 3 == 0`: Jamo tests whether 3 divides a number with one multiply, without working out the remainder. It also wins at joining text because it hands out small blocks of memory itself. Run `python bench/run_bench.py` to time it on your PC: it checks that all three languages print the same answers, and redraws the chart.
 
 ## How it works
 
