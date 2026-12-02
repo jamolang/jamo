@@ -1,0 +1,9 @@
+enum Shape
+    CIRCLE(radius: float)
+    EMPTY
+end
+
+func main()
+    var a = Shape.CIRCLE
+    print(a)
+end

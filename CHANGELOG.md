@@ -4,6 +4,8 @@ What changed in each version of Jamo.
 
 ## Not released yet
 
+- **Enum members can carry values.** `CIRCLE(radius: float)` in an enum makes `Shape.CIRCLE(2.0)`, and `case Shape.CIRCLE(r)` in a `match` takes the radius out into `r` (`_` skips one). Each member carries its own things, a member can carry the enum it's in for trees, and these enums can have functions like structs. `print` shows `Shape.CIRCLE(2.0)`, and the debugger and VS Code know them too.
+- A struct or enum from a file used with `as` printed as `Box (in geo.jamo){size: 2}`. It now prints as `Box{size: 2}`.
 - The debugger looks inside structs and arrays as deep as you like: in VS Code, click the arrow by one in the Variables panel to open it, and hover or type `hero.pos.x` or `items[2]` in the Debug Console. In `jamo debug`, `p hero.pos.x` and `p items[2]` work, and `p` on a struct or array lists what's inside it.
 - Inside a function written in place, the debugger also shows the variables it uses from around it.
 - VS Code: **Find All References** (Shift+F12) and **Rename Symbol** (F2) for functions, structs, fields, methods, enum members, constants and variables, across every file of a program, including through `use ... as`. A local is only looked for in its own function, and text in quotes and comments is left alone. Renaming won't go ahead when two structs share the field or method name and it can't tell them apart, and says why.

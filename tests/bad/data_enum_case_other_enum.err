@@ -1,0 +1,3 @@
+data_enum_case_other_enum.jamo line 9: A case here needs one of Shape's members, like case Shape.CIRCLE(...).
+            case Mood.CALM
+                 ^^^^^^^^^

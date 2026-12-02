@@ -1,0 +1,17 @@
+Shape.CIRCLE(2.0) has area 12.0 and is a circle
+Shape.RECT(3.0, 4.0) has area 12.0 and is a rect 4.0 tall
+Shape.EMPTY has area 0.0 and is a nothing
+[Shape.CIRCLE(2.0), Shape.RECT(3.0, 4.0), Shape.EMPTY]
+6
+Tree.NODE(Tree.LEAF(1), Tree.NODE(Tree.LEAF(2), Tree.LEAF(3)))
+Holder{name: "box", shape: Shape.RECT(1.5, 2.0)}
+Shape.EMPTY!
+wide 1.5, tall 2.0
+circle
+click at 0,0
+click at 1,10
+holding space
+wait 0.5 then tapped a
+wait 1.0 then quit
+71
+Event.KEY("2929", false)

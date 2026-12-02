@@ -85,6 +85,9 @@ public:
     bool is_array(Type type) const { return is_custom(type) && entry(type).is_array; }
     bool is_struct(Type type) const { return is_custom(type) && entry(type).is_struct; }
     bool is_enum(Type type) const { return is_custom(type) && entry(type).is_enum; }
+    // An enum whose members carry values is kept like a struct: its first field is which member it is, then each
+    // member's values, named MEMBER.NAME
+    bool is_data_enum(Type type) const { return is_custom(type) && entry(type).is_data; }
     bool is_known(Type type) const {
         if (!is_custom(type)) return true;
         if (entry(type).is_function) {
@@ -104,6 +107,14 @@ public:
         Entry& found = entries[index_of(type)];
         found.is_enum = true;
         found.members = std::move(members);
+    }
+
+    void make_data_enum(Type type, std::vector<std::string> members, std::vector<StructField> fields) {
+        Entry& found = entries[index_of(type)];
+        found.is_struct = true;
+        found.is_data = true;
+        found.members = std::move(members);
+        found.fields = std::move(fields);
     }
 
     void make_struct(Type type, std::vector<StructField> fields) {
@@ -140,6 +151,7 @@ private:
         bool is_array = false;
         bool is_struct = false;
         bool is_enum = false;
+        bool is_data = false;         // An enum whose members carry values, kept like a struct
         bool is_generic = false;      // A generic struct given its types
         bool is_function = false;     // A function type, with its inputs in args and its answer in element
         Type element = Type::Nothing;
@@ -278,6 +290,7 @@ struct EnumDecl {
     Type type = Type::Nothing;
     std::vector<std::string> members;
     std::vector<Spot> member_spots;
+    std::vector<std::vector<StructField>> member_fields;  // What each member carries, like radius in CIRCLE(radius: float)
 };
 
 // const MAX = 64: a name for a value known before the program runs

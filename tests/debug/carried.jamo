@@ -1,0 +1,18 @@
+enum Tree
+    LEAF(value: int)
+    NODE(left: Tree, right: Tree)
+end
+
+func total(t: Tree): int
+    match t
+        case Tree.LEAF(v)
+            return v
+        case Tree.NODE(a, b)
+            return total(a) + total(b)
+    end
+end
+
+func main()
+    var t = Tree.NODE(Tree.LEAF(1), Tree.NODE(Tree.LEAF(2), Tree.LEAF(3)))
+    print(total(t))
+end

@@ -351,6 +351,11 @@ func Generator.type_name(type: int): string
     return self.program.types.name(type)
 end
 
+# A type's name as the program wrote it, for showing values: Enemy, not "Enemy (in enemies.jamo)"
+func Generator.shown_type_name(type: int): string
+    return without_file(self.program.types.name(type))
+end
+
 func Generator.is_struct(type: int): bool
     return type_is_custom(type) and self.program.types.entry(type).is_struct
 end
@@ -1546,6 +1551,9 @@ func Generator.write_match(s: Stmt)
         self.write_expression(part.value)
         out.mov_rcx_rax()
         self.load_slot_rax(s.slot)
+        if type_is_custom(self.ex(s.value).type) and self.program.types.entry(self.ex(s.value).type).is_data
+            out.load_rax_field(0)
+        end
         if self.ex(s.value).type == TYPE_STRING
             out.call(self.rt[R_STRINGS_EQUAL])
             out.test_rax_rax()
@@ -2379,7 +2387,7 @@ func Generator.write_show_function(type: int)
     if self.program.types.is_function(type)
         # A function value shows as its type, like func(int): bool
         self.out.place(self.show_labels.get(string(type)))
-        self.out.lea_rax_string(self.string_number(self.type_name(type)))
+        self.out.lea_rax_string(self.string_number(self.shown_type_name(type)))
         self.out.jump(self.rt[R_BUILDER_ADD_STRING])
         return
     end
@@ -2395,7 +2403,9 @@ func Generator.write_show_function(type: int)
     self.write_show_word("...")
     out.leave_and_return()
     out.place(not_shown_yet)
-    if self.is_struct(type)
+    if type_is_custom(type) and self.program.types.entry(type).is_data
+        self.write_show_data_enum(type)
+    elif self.is_struct(type)
         self.write_show_struct(type)
     else
         self.write_show_array(type)
@@ -2413,14 +2423,54 @@ func Generator.write_show_enum(type: int)
         out.mov_rcx_number(i)
         out.cmp_rax_rcx()
         out.jump_if_not_equal(next)
-        out.lea_rax_string(self.string_number(self.type_name(type) + "." + members[i]))
+        out.lea_rax_string(self.string_number(self.shown_type_name(type) + "." + members[i]))
         out.jump(self.rt[R_BUILDER_ADD_STRING])
         out.place(next)
     end
 end
 
+# Shape.CIRCLE(2.0), or Shape.EMPTY: the member, then what it carries
+func Generator.write_show_data_enum(type: int)
+    var out = self.out
+    var finished = out.new_label()
+    var members = self.program.types.entry(type).members
+    var fields = self.program.types.entry(type).fields
+    for i in 0..len(members)
+        var next = out.new_label()
+        out.load_rax_from_frame(SHOW_VALUE)
+        out.load_rax_field(0)
+        out.mov_rcx_number(i)
+        out.cmp_rax_rcx()
+        out.jump_if_not_equal(next)
+        var opening = self.shown_type_name(type) + "." + members[i]
+        var carries = false
+        for j in 1..len(fields)
+            if len(fields[j].name) > len(members[i]) and starts_with(fields[j].name, members[i] + ".")
+                if carries
+                    self.write_show_word(opening + ", ")
+                else
+                    self.write_show_word(opening + "(")
+                end
+                opening = ""
+                carries = true
+                out.load_rax_from_frame(SHOW_VALUE)
+                out.load_rax_field(j)
+                self.write_show(fields[j].type)
+            end
+        end
+        if carries
+            self.write_show_word(opening + ")")
+        else
+            self.write_show_word(opening)
+        end
+        out.jump(finished)
+        out.place(next)
+    end
+    out.place(finished)
+end
+
 func Generator.write_show_struct(type: int)
-    var opening = self.type_name(type) + "{"
+    var opening = self.shown_type_name(type) + "{"
     var fields = self.program.types.entry(type).fields
     for i in 0..len(fields)
         var between = ", "

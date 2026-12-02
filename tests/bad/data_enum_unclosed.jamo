@@ -1,0 +1,6 @@
+enum Shape
+    CIRCLE(radius: float
+end
+
+func main()
+end

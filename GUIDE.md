@@ -437,6 +437,46 @@ A `match` on an enum has to cover every value or have an `else`, so you can't fo
 
 **Try it:** add a `SLEEPY` mood, and see what Jamo says before you fix `describe`.
 
+### Members that carry values
+
+A member can carry values of its own, written in `( )` after its name. Each member carries different things, and `match` takes them out again: `case Shape.CIRCLE(r)` runs when the shape is a circle, with its radius in `r`.
+
+```jamo
+enum Shape
+    CIRCLE(radius: float)
+    RECT(width: float, height: float)
+    EMPTY
+end
+
+func area(shape: Shape): float
+    match shape
+        case Shape.CIRCLE(r)
+            return 3.14 * r * r
+        case Shape.RECT(w, h)
+            return w * h
+        case Shape.EMPTY
+            return 0.0
+    end
+end
+
+func main()
+    var shapes = [Shape.CIRCLE(1.0), Shape.RECT(2.0, 3.0), Shape.EMPTY]
+    for shape in shapes
+        print(f"{shape}: {area(shape)}")
+    end
+end
+```
+
+```output
+Shape.CIRCLE(1.0): 3.14
+Shape.RECT(2.0, 3.0): 6.0
+Shape.EMPTY: 0.0
+```
+
+Use `_` for a value you don't need, like `case Shape.RECT(w, _)`, or leave the `( )` off to only check which member it is: `case Shape.CIRCLE`. A member can even carry the enum it's in, which makes trees: `NODE(left: Tree, right: Tree)` beside `LEAF(value: int)`. These enums can have functions like structs do (`func Shape.area(): float`), but they can't be compared with `==`, so use `match`.
+
+**Try it:** add a `TRIANGLE(base: float, height: float)` member, and see what Jamo says before you fix `area`.
+
 ## 11. Typing and files
 
 `input()` reads a line that someone types. `int(text)` and `float(text)` turn text into numbers.

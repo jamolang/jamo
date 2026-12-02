@@ -1,0 +1,4 @@
+data_enum_carries_nothing.jamo line 7: Shape.EMPTY carries nothing, so it doesn't take ( ).
+        var a = Shape.EMPTY()
+                ^^^^^^^^^^^^^
+Write it as Shape.EMPTY

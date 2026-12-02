@@ -1,0 +1,15 @@
+enum Shape
+    CIRCLE(radius: float)
+    SQUARE(side: float)
+end
+
+struct Box
+    size: int
+end
+
+func make(n: int): Shape
+    if n % 2 == 0
+        return Shape.CIRCLE(float(n))
+    end
+    return Shape.SQUARE(float(n))
+end

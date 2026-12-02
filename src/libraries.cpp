@@ -2627,8 +2627,8 @@ end
 #
 # Each line's info, written by the compiler, is FUNCTION|FILE|NAME:OFFSET:KIND|..., where OFFSET is the variable's
 # place from the frame, or @BLOCK,PLACE for a value a function written in place captured, and KIND is i, f, b or s for
-# int, float, bool and string, eNAME{A,B} for an enum, aKIND for an array, x for a function, and tNAME{FIELD=KIND;...}
-# for a struct. jamo_debug_types(), filled in by the compiler, lists every struct that way, with | between. Without
+# int, float, bool and string, eNAME{A,B} for an enum, aKIND for an array, x for a function, tNAME{FIELD=KIND;...}
+# for a struct, and dNAME{MEMBER(FIELD=KIND;...)^MEMBER^...} for an enum whose members carry values. jamo_debug_types(), filled in by the compiler, lists every struct that way, with | between. Without
 # JAMO_DEBUG_PIPE it does nothing.
 
 extern "kernel32.dll" func CreateFileW(name: int, access: i32, share: i32, security: int, how: i32, flags: i32, template: int): int
@@ -2657,6 +2657,8 @@ var jamo_debug_points: [string] = []  # LINE FILE for each breakpoint
 var jamo_debug_count = 0
 var jamo_debug_inbox = ""
 var jamo_debug_layouts: [string] = []  # Every struct's tNAME{FIELD=KIND;...}, once it's needed
+var jamo_debug_member = ""             # Set by jamo_debug_carried: the member's name and its first value's place
+var jamo_debug_first = 0
 
 # --- Talking over the pipe ---
 
@@ -2911,6 +2913,16 @@ func jamo_debug_send_children(path: string)
                 address = peek_i64(value, 16) + at * 8
                 inner = slice_debug(kind, 1, len(kind))
             end
+        elif value != 0 and kind[0] == "d"
+            var carried = jamo_debug_carried(kind, value)
+            var first = jamo_debug_first
+            for f in 0..len(carried)
+                var field = split_debug(carried[f], "=")
+                if len(field) == 2 and field[0] == steps[step]
+                    address = value + (first + f) * 8
+                    inner = field[1]
+                end
+            end
         end
         kind = inner
         step += 1
@@ -2935,6 +2947,15 @@ func jamo_debug_send_children(path: string)
                 end
                 jamo_debug_send_one("[" + string(at) + "]", items + at * 8, slice_debug(kind, 1, len(kind)))
             end
+        elif value != 0 and kind[0] == "d"
+            var carried = jamo_debug_carried(kind, value)
+            var first = jamo_debug_first
+            for f in 0..len(carried)
+                var field = split_debug(carried[f], "=")
+                if len(field) == 2
+                    jamo_debug_send_one(field[0], value + (first + f) * 8, field[1])
+                end
+            end
         end
     end
     jamo_debug_send("end")
@@ -2958,8 +2979,37 @@ func jamo_debug_can_open(address: int, kind: string): bool
         return value != 0 and jamo_debug_fields(kind) != ""
     elif kind[0] == "a"
         return value != 0 and peek_i64(value, 0) > 0
+    elif kind[0] == "d"
+        return value != 0 and len(jamo_debug_carried(kind, value)) > 0
     end
     return false
+end
+
+# What the member an enum value is carries, as FIELD=KIND each. It also sets jamo_debug_member to the member's name and
+# jamo_debug_first to where its first value is in the value's block
+func jamo_debug_carried(kind: string, item: int): [string]
+    var members = split_debug(jamo_debug_fields(kind), "^")
+    var which = peek_i64(item, 0)
+    var place = 1
+    jamo_debug_member = "?"
+    jamo_debug_first = 1
+    for i in 0..len(members)
+        var open = 0
+        while open < len(members[i]) and members[i][open] != "("
+            open += 1
+        end
+        var fields: [string] = []
+        if open < len(members[i])
+            fields = split_debug(slice_debug(members[i], open + 1, len(members[i]) - 1), ";")
+        end
+        if i == which
+            jamo_debug_member = slice_debug(members[i], 0, open)
+            jamo_debug_first = place
+            return fields
+        end
+        place += len(fields)
+    end
+    return []
 end
 
 # Where a variable's value is: OFFSET from its frame, or @BLOCK,PLACE for a value a function written in place
@@ -3103,6 +3153,32 @@ func jamo_debug_value(address: int, kind: string, depth: int): string
             out += jamo_debug_value(items + i * 8, slice_debug(kind, 1, len(kind)), depth + 1)
         end
         return out + "]"
+    elif k == "d"
+        var item = peek_i64(address, 0)
+        var name = jamo_debug_kind_name(kind)
+        if item == 0
+            return name
+        end
+        var carried = jamo_debug_carried(kind, item)
+        var out = name + "." + jamo_debug_member
+        if len(carried) == 0
+            return out
+        end
+        if depth > 0
+            return out + "(...)"
+        end
+        var first = jamo_debug_first
+        out += "("
+        for i in 0..len(carried)
+            var field = split_debug(carried[i], "=")
+            if len(field) == 2
+                if i > 0
+                    out += ", "
+                end
+                out += jamo_debug_value(item + (first + i) * 8, field[1], depth + 1)
+            end
+        end
+        return out + ")"
     elif k == "t"
         var item = peek_i64(address, 0)
         var name = jamo_debug_kind_name(kind)

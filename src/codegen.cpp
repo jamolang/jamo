@@ -1065,6 +1065,7 @@ private:
             write_expression(*part.value);
             out.mov_rcx_rax();
             load_slot_rax(stmt.slot);
+            if (program.types.is_data_enum(stmt.value->type)) out.load_rax_field(0);
             if (stmt.value->type == Type::String) {
                 out.call(runtime.strings_equal);
                 out.test_rax_rax();
@@ -1760,6 +1761,19 @@ private:
         }
     }
 
+    // A type's name as the program wrote it, for showing values: Enemy, not "Enemy (in enemies.jamo)"
+    std::string shown_name(Type type) const {
+        std::string name = program.types.name(type);
+        size_t at = name.find(" (in ");
+        while (at != std::string::npos) {
+            const size_t close = name.find(')', at);
+            if (close == std::string::npos) break;
+            name.erase(at, close + 1 - at);
+            at = name.find(" (in ");
+        }
+        return name;
+    }
+
     Label show_label(Type type) {
         const auto found = show_labels.find(type);
         if (found != show_labels.end()) return found->second;
@@ -1783,7 +1797,7 @@ private:
         if (program.types.is_function(type)) {
             // A function value shows as its type, like func(int): bool
             out.place(show_labels.at(type));
-            out.lea_rax_string(string_number(program.types.name(type)));
+            out.lea_rax_string(string_number(shown_name(type)));
             out.jump(runtime.builder_add_string);
             return;
         }
@@ -1798,7 +1812,9 @@ private:
         write_show_word("...");
         out.leave_and_return();
         out.place(not_shown_yet);
-        if (program.types.is_struct(type)) {
+        if (program.types.is_data_enum(type)) {
+            write_show_data_enum(type);
+        } else if (program.types.is_struct(type)) {
             write_show_struct(type);
         } else {
             write_show_array(type);
@@ -1815,14 +1831,44 @@ private:
             out.mov_rcx_number(static_cast<int>(i));
             out.cmp_rax_rcx();
             out.jump_if_not_equal(next);
-            out.lea_rax_string(string_number(program.types.name(type) + "." + members[i]));
+            out.lea_rax_string(string_number(shown_name(type) + "." + members[i]));
             out.jump(runtime.builder_add_string);
             out.place(next);
         }
     }
 
+    // Shape.CIRCLE(2.0), or Shape.EMPTY: the member, then what it carries
+    void write_show_data_enum(Type type) {
+        const Label finished = out.new_label();
+        const std::vector<std::string>& members = program.types.members_of(type);
+        const std::vector<StructField>& fields = program.types.fields_of(type);
+        for (size_t i = 0; i < members.size(); i++) {
+            const Label next = out.new_label();
+            out.load_rax_from_frame(SHOW_VALUE);
+            out.load_rax_field(0);
+            out.mov_rcx_number(static_cast<int>(i));
+            out.cmp_rax_rcx();
+            out.jump_if_not_equal(next);
+            std::string opening = shown_name(type) + "." + members[i];
+            bool carries = false;
+            for (size_t j = 1; j < fields.size(); j++) {
+                if (fields[j].name.size() <= members[i].size() || fields[j].name.compare(0, members[i].size() + 1, members[i] + ".") != 0) continue;
+                write_show_word(opening + (carries ? ", " : "("));
+                opening.clear();
+                carries = true;
+                out.load_rax_from_frame(SHOW_VALUE);
+                out.load_rax_field(static_cast<int>(j));
+                write_show(fields[j].type);
+            }
+            write_show_word(opening + (carries ? ")" : ""));
+            out.jump(finished);
+            out.place(next);
+        }
+        out.place(finished);
+    }
+
     void write_show_struct(Type type) {
-        std::string opening = program.types.name(type) + "{";
+        std::string opening = shown_name(type) + "{";
         const std::vector<StructField>& fields = program.types.fields_of(type);
         for (size_t i = 0; i < fields.size(); i++) {
             write_show_word(opening + (i == 0 ? "" : ", ") + fields[i].name + ": ");

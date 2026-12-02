@@ -1,0 +1,118 @@
+# Enums whose members carry values: making them, match taking the values out, methods, printing and trees
+enum Shape
+    CIRCLE(radius: float)
+    RECT(w: float, h: float)
+    EMPTY
+end
+
+enum Tree
+    LEAF(value: int)
+    NODE(left: Tree, right: Tree)
+end
+
+enum Event
+    KEY(name: string, held: bool)
+    CLICK(x: int, y: int)
+    WAIT(seconds: float, then: Event)
+    QUIT
+end
+
+struct Holder
+    name: string
+    shape: Shape
+end
+
+func area(s: Shape): float
+    match s
+        case Shape.CIRCLE(r)
+            return 3.0 * r * r
+        case Shape.RECT(w, h)
+            return w * h
+        case Shape.EMPTY
+            return 0.0
+    end
+end
+
+func Shape.label(): string
+    match self
+        case Shape.CIRCLE
+            return "circle"
+        case Shape.RECT(_, h)
+            return f"rect {h} tall"
+        else
+            return "nothing"
+    end
+end
+
+func total(t: Tree): int
+    match t
+        case Tree.LEAF(v)
+            return v
+        case Tree.NODE(a, b)
+            return total(a) + total(b)
+    end
+end
+
+func describe(e: Event): string
+    match e
+        case Event.KEY(name, held)
+            if held
+                return f"holding {name}"
+            end
+            return f"tapped {name}"
+        case Event.CLICK(x, y)
+            var at = func(): string => f"{x},{y}"
+            return "click at " + at()
+        case Event.WAIT(seconds, then)
+            match then
+                case Event.QUIT
+                    return f"wait {seconds} then quit"
+                else
+                    return f"wait {seconds} then " + describe(then)
+            end
+        case Event.QUIT
+            return "quit"
+    end
+end
+
+func main()
+    var shapes = [Shape.CIRCLE(2.0), Shape.RECT(3.0, 4.0), Shape.EMPTY]
+    for s in shapes
+        print(f"{s} has area {area(s)} and is a {s.label()}")
+    end
+    print(shapes)
+    var t = Tree.NODE(Tree.LEAF(1), Tree.NODE(Tree.LEAF(2), Tree.LEAF(3)))
+    print(total(t))
+    print(t)
+    var h = Holder{name: "box", shape: Shape.RECT(1.5, 2.0)}
+    print(h)
+    print(string(Shape.EMPTY) + "!")
+    match h.shape
+        case Shape.RECT(w, tall)
+            print(f"wide {w}, tall {tall}")
+        else
+            print("not a rect")
+    end
+    h.shape = Shape.CIRCLE(1.0)
+    print(h.shape.label())
+    var events: [Event] = []
+    for i in 0..2
+        events.add(Event.CLICK(i, i * 10))
+    end
+    events.add(Event.KEY("space", true))
+    events.add(Event.WAIT(0.5, Event.KEY("a", false)))
+    events.add(Event.WAIT(1.0, Event.QUIT))
+    for e in events
+        print(describe(e))
+    end
+    # Lots of them, so the memory cleaner has work to do
+    var made: [Event] = []
+    for i in 0..3000
+        made.add(Event.KEY(string(i), i % 2 == 0))
+        if len(made) > 100
+            made = []
+        end
+    end
+    print(len(made))
+    print(made[0])
+end

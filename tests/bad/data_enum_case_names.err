@@ -1,0 +1,4 @@
+data_enum_case_names.jamo line 9: Shape.CIRCLE carries 1 value (radius: float), so its case needs 1 name, but this has 2.
+            case Shape.CIRCLE(r, s)
+                 ^^^^^^^^^^^^^^^^^^
+Use _ for one you don't need.

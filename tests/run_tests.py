@@ -677,6 +677,22 @@ def test_debugger(work):
         "(jamo) 16\nThe program finished with exit code 0.\n"
     )
     report("jamo debug shows captured values, and p looks inside structs and arrays", ran.returncode == 0 and clean(ran.stdout) == want, f"{ran.stdout}\n{ran.stderr}\nwanted:\n{want}")
+    # An enum whose members carry values shows as Tree.NODE(...), and opens to what it carries
+    shutil.copy(ROOT / "tests" / "debug" / "carried.jamo", folder / "carried.jamo")
+    ran = subprocess.run([str(JAMO), "debug", "carried.jamo"], cwd=folder, input="b 17\nc\nv\np t\np t.right\np t.right.right.value\nc\n",
+                         capture_output=True, text=True, timeout=60, encoding="utf-8")
+    want = (
+        "Debugging carried.jamo. It stops at its first line. Type help for the commands.\n"
+        "Stopped at carried.jamo line 16\n  16 | var t = Tree.NODE(Tree.LEAF(1), Tree.NODE(Tree.LEAF(2), Tree.LEAF(3)))\n"
+        "(jamo)   Breakpoint at carried.jamo line 17.\n"
+        "(jamo) Stopped at carried.jamo line 17 (breakpoint)\n  17 | print(total(t))\n"
+        "(jamo)   t: Tree = Tree.NODE(Tree.LEAF(...), Tree.NODE(...))\n"
+        "(jamo)   t: Tree = Tree.NODE(Tree.LEAF(...), Tree.NODE(...))\n    left: Tree = Tree.LEAF(1)\n    right: Tree = Tree.NODE(Tree.LEAF(...), Tree.LEAF(...))\n"
+        "(jamo)   t.right: Tree = Tree.NODE(Tree.LEAF(...), Tree.LEAF(...))\n    left: Tree = Tree.LEAF(2)\n    right: Tree = Tree.LEAF(3)\n"
+        "(jamo)   t.right.right.value: int = 3\n"
+        "(jamo) 6\nThe program finished with exit code 0.\n"
+    )
+    report("jamo debug shows an enum's member and opens to what it carries", ran.returncode == 0 and clean(ran.stdout) == want, f"{ran.stdout}\n{ran.stderr}\nwanted:\n{want}")
 
 # --- jamo run --trace: each of the program's own functions writes its name as it starts, indented by depth ---
 def test_trace(work):

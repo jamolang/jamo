@@ -1,0 +1,18 @@
+enum Shape
+    CIRCLE(radius: float)
+    EMPTY
+end
+
+func main()
+    var a = Shape.CIRCLE(1.0)
+    match a
+        case Mood.CALM
+            print("calm")
+        else
+            print("other")
+    end
+end
+
+enum Mood
+    CALM
+end

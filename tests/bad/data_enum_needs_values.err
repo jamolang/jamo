@@ -1,0 +1,4 @@
+data_enum_needs_values.jamo line 7: Shape.CIRCLE carries a value (radius: float), so it needs it in ( ).
+        var a = Shape.CIRCLE
+                ^^^^^^^^^^^^
+Like this: Shape.CIRCLE(...)

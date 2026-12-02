@@ -1,0 +1,21 @@
+use "geo.jamo" as geo
+
+# Its own Shape, which can't clash with geo's
+enum Shape
+    DOT
+end
+
+func main()
+    var shapes: [geo.Shape] = [geo.make(1), geo.make(2), geo.Shape.CIRCLE(9.0)]
+    for s in shapes
+        match s
+            case geo.Shape.CIRCLE(r)
+                print(f"circle {r}")
+            case geo.Shape.SQUARE(side)
+                print(f"square {side}")
+        end
+    end
+    print(shapes)
+    print(geo.Box{size: 2})
+    print(Shape.DOT)
+end

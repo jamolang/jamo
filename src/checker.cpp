@@ -126,6 +126,11 @@ public:
         for (const StructDecl& decl : program.structs) {
             if (decl.type_params.empty()) check_struct_isnt_endless(decl.type, decl.name, decl.spot);
         }
+        for (const EnumDecl& decl : program.enums) {
+            for (const auto& carried : decl.member_fields) {
+                for (const StructField& field : carried) check_type_exists(field.type, field.spot);
+            }
+        }
         // Copies of generic functions join the end of the list as they're needed, and get checked in turn.
         // The setup comes first, so every function knows the variables outside functions
         for (size_t i = 0; i < program.functions.size(); i++) {
@@ -750,8 +755,210 @@ private:
                     if (decl.members[j] == decl.members[i]) errors.add(decl.member_spots[i], "There's already a member called " + decl.members[i] + " in this enum.");
                 }
             }
-            program.types.make_enum(decl.type, decl.members);
+            bool carries = false;
+            for (const auto& carried : decl.member_fields) carries = carries || !carried.empty();
+            if (!carries) {
+                program.types.make_enum(decl.type, decl.members);
+                continue;
+            }
+            std::vector<StructField> fields = {{"(member)", decl.spot, Type::Int}};
+            for (size_t i = 0; i < decl.members.size(); i++) {
+                const std::vector<StructField>& carried = decl.member_fields[i];
+                for (size_t j = 0; j < carried.size(); j++) {
+                    for (size_t k = 0; k < j; k++) {
+                        if (carried[k].name == carried[j].name) errors.add(carried[j].spot, decl.members[i] + " already carries something called " + carried[j].name + ".");
+                    }
+                    fields.push_back({decl.members[i] + "." + carried[j].name, carried[j].spot, carried[j].type});
+                }
+            }
+            program.types.make_data_enum(decl.type, decl.members, fields);
         }
+    }
+
+    // --- Enums whose members carry values ---
+
+    // The places of the fields member carries, in order
+    std::vector<int> carried_places(Type type, const std::string& member) const {
+        std::vector<int> places;
+        const std::vector<StructField>& fields = program.types.fields_of(type);
+        for (size_t i = 1; i < fields.size(); i++) {
+            if (fields[i].name.size() > member.size() && fields[i].name.compare(0, member.size() + 1, member + ".") == 0) places.push_back(static_cast<int>(i));
+        }
+        return places;
+    }
+
+    // What a member carries, written out for messages, like radius: float
+    std::string carried_words(Type type, const std::string& member) const {
+        std::string words;
+        for (int place : carried_places(type, member)) {
+            const StructField& field = program.types.fields_of(type)[static_cast<size_t>(place)];
+            words += (words.empty() ? "" : ", ") + field.name.substr(member.size() + 1) + ": " + type_name(field.type);
+        }
+        return words;
+    }
+
+    // Shape in Shape.CIRCLE, or foes.Shape in foes.Shape.CIRCLE, when it names an enum whose members carry values
+    Type data_enum_named(Expr& left) {
+        if (left.kind == ExprKind::Field && left.left->kind == ExprKind::Name && !find_variable(left.left->name)) {
+            const int target = alias_target(left.left->name, left.spot.file);
+            if (target >= 0 && enums.count(left.name + " (in " + program.file_names[static_cast<size_t>(target)] + ")")) {
+                left.name += " (in " + program.file_names[static_cast<size_t>(target)] + ")";
+                left.kind = ExprKind::Name;
+                left.left.reset();
+            }
+        }
+        if (left.kind != ExprKind::Name || find_variable(left.name) || !enums.count(left.name)) return Type::Nothing;
+        const Type type = enums[left.name]->type;
+        return program.types.is_data_enum(type) ? type : Type::Nothing;
+    }
+
+    // Which member name is, or -1 after saying so
+    int data_member(Type type, const std::string& name, Spot spot) {
+        const std::vector<std::string>& members = program.types.members_of(type);
+        const auto found = std::find(members.begin(), members.end(), name);
+        if (found != members.end()) return static_cast<int>(found - members.begin());
+        const std::string close = closest(name, members);
+        errors.add(spot, type_name(type) + " has no member called " + name + ".", close.empty() ? "" : "Did you mean " + close + "?");
+        return -1;
+    }
+
+    // Makes expr a new value of member: a struct literal with the member's number first, then what it carries
+    void make_data_value(Expr& expr, Type type, int member, std::vector<ExprPtr> values) {
+        const std::vector<int> places = carried_places(type, program.types.members_of(type)[static_cast<size_t>(member)]);
+        auto number = std::make_unique<Expr>();
+        number->kind = ExprKind::Number;
+        number->spot = expr.spot;
+        number->number = static_cast<uint64_t>(member);
+        number->type = Type::Int;
+        expr.kind = ExprKind::StructLiteral;
+        expr.name = type_name(type);
+        expr.left.reset();
+        expr.inputs.clear();
+        expr.field_numbers.clear();
+        expr.inputs.push_back(std::move(number));
+        expr.field_numbers.push_back(0);
+        for (size_t i = 0; i < values.size() && i < places.size(); i++) {
+            expr.inputs.push_back(std::move(values[i]));
+            expr.field_numbers.push_back(places[i]);
+        }
+    }
+
+    // Shape.CIRCLE(2.0)
+    Type check_data_value(Expr& expr, Type type) {
+        const int member = data_member(type, expr.name, expr.spot);
+        if (member < 0) {
+            for (auto& input : expr.inputs) check_expression(*input);
+            return Type::Unknown;
+        }
+        const std::string full = type_name(type) + "." + expr.name;
+        const std::vector<int> places = carried_places(type, expr.name);
+        if (places.empty()) {
+            for (auto& input : expr.inputs) check_expression(*input);
+            errors.add(expr.spot, full + " carries nothing, so it doesn't take ( ).", "Write it as " + full);
+            return Type::Unknown;
+        }
+        if (expr.inputs.size() != places.size()) {
+            for (auto& input : expr.inputs) check_expression(*input);
+            errors.add(expr.spot, full + " carries " + std::to_string(places.size()) + (places.size() == 1 ? " value" : " values") + " (" + carried_words(type, expr.name) + "), but this gives it " + std::to_string(expr.inputs.size()) + ".");
+            return Type::Unknown;
+        }
+        for (size_t i = 0; i < places.size(); i++) {
+            const StructField& field = program.types.fields_of(type)[static_cast<size_t>(places[i])];
+            const std::string word = field.name.substr(expr.name.size() + 1);
+            name_function(*expr.inputs[i], word);
+            const Type value = check_wanting(*expr.inputs[i], field.type);
+            if (value == Type::Nothing) {
+                errors.add(expr.inputs[i]->spot, "This doesn't give back a value, so " + full + " can't carry it.");
+            } else if (value != Type::Unknown && value != field.type) {
+                errors.add(expr.inputs[i]->spot, full + "'s " + word + " must be " + with_article(field.type) + ", but this is " + with_article(value) + ".");
+            }
+        }
+        make_data_value(expr, type, member, std::move(expr.inputs));
+        return type;
+    }
+
+    // case Shape.CIRCLE(r) or case Shape.EMPTY in a match on an enum whose members carry values. The case becomes its
+    // member's number, and each name becomes a variable holding what the member carries, read from the matched value
+    void check_data_case(Stmt& stmt, CasePart& part, Type type, std::map<std::string, int>& seen) {
+        Expr& value = *part.value;
+        std::vector<ExprPtr> names;
+        Type named = Type::Nothing;
+        if ((value.kind == ExprKind::MethodCall || value.kind == ExprKind::Field) && value.left) named = data_enum_named(*value.left);
+        if (named == Type::Nothing) {
+            check_expression(value);
+            errors.add(value.spot, "A case here needs one of " + type_name(type) + "'s members, like case " + type_name(type) + "." + program.types.members_of(type)[0] + (carried_places(type, program.types.members_of(type)[0]).empty() ? "" : "(...)") + ".");
+            check_block(part.body);
+            return;
+        }
+        if (named != type) {
+            errors.add(value.spot, "This match is on " + with_article(type) + ", but this case is " + with_article(named) + ".");
+            check_block(part.body);
+            return;
+        }
+        const int member = data_member(type, value.name, value.spot);
+        if (member < 0) {
+            check_block(part.body);
+            return;
+        }
+        const std::string full = type_name(type) + "." + value.name;
+        if (seen.count(full)) {
+            errors.add(value.spot, "This case is already covered on line " + std::to_string(seen[full]) + ".");
+        } else {
+            seen[full] = value.spot.line;
+        }
+        const std::vector<int> places = carried_places(type, value.name);
+        if (value.kind == ExprKind::MethodCall) {
+            if (places.empty()) {
+                errors.add(value.spot, full + " carries nothing, so its case doesn't take ( ).", "Write it as case " + full);
+            } else {
+                if (value.inputs.size() != places.size()) {
+                    errors.add(value.spot, full + " carries " + std::to_string(places.size()) + (places.size() == 1 ? " value" : " values") + " (" + carried_words(type, value.name) + "), so its case needs " + std::to_string(places.size()) + (places.size() == 1 ? " name" : " names") + ", but this has " + std::to_string(value.inputs.size()) + ".", "Use _ for one you don't need.");
+                }
+                for (auto& input : value.inputs) {
+                    if (input->kind != ExprKind::Name) errors.add(input->spot, "A case can only take names here, for the values " + full + " carries.", "Like this: case " + full + "(" + carried_words(type, value.name).substr(0, carried_words(type, value.name).find(':')) + ")");
+                }
+                names = std::move(value.inputs);
+            }
+        }
+        // The matched value, kept in the match's slot, as a variable no Jamo name can match
+        const std::string kept = "(match " + std::to_string(stmt.slot) + ")";
+        Block body;
+        for (size_t i = 0; i < names.size() && i < places.size(); i++) {
+            if (names[i]->kind != ExprKind::Name || names[i]->name == "_") continue;
+            auto read = std::make_unique<Expr>();
+            read->kind = ExprKind::Field;
+            read->spot = names[i]->spot;
+            read->name = program.types.fields_of(type)[static_cast<size_t>(places[i])].name;
+            read->left = std::make_unique<Expr>();
+            read->left->kind = ExprKind::Name;
+            read->left->spot = names[i]->spot;
+            read->left->name = kept;
+            auto var = std::make_unique<Stmt>();
+            var->kind = StmtKind::Var;
+            var->spot = names[i]->spot;
+            var->name = names[i]->name;
+            var->name_spot = names[i]->spot;
+            var->value = std::move(read);
+            body.push_back(std::move(var));
+        }
+        for (auto& stmt_in : part.body) body.push_back(std::move(stmt_in));
+        part.body = std::move(body);
+        auto number = std::make_unique<Expr>();
+        number->kind = ExprKind::Number;
+        number->spot = value.spot;
+        number->number = static_cast<uint64_t>(member);
+        number->type = Type::Int;
+        part.value = std::move(number);
+        Variable matched;
+        matched.type = type;
+        matched.slot = stmt.slot;
+        matched.read_only = true;
+        matched.used = true;
+        matched.spot = stmt.spot;
+        scopes.emplace_back();
+        scopes.back()[kept] = matched;
+        check_block(part.body);
+        scopes.pop_back();
     }
 
     void check_type_exists(Type type, Spot spot) {
@@ -788,7 +995,7 @@ private:
         while (!to_visit.empty()) {
             const Type type = to_visit.back();
             to_visit.pop_back();
-            if (!program.types.is_struct(type) || std::find(visited.begin(), visited.end(), type) != visited.end()) continue;
+            if (!program.types.is_struct(type) || program.types.is_data_enum(type) || std::find(visited.begin(), visited.end(), type) != visited.end()) continue;
             visited.push_back(type);
             for (const StructField& field : program.types.fields_of(type)) {
                 if (field.type == struct_type) {
@@ -1005,7 +1212,8 @@ private:
 
     void check_match(Stmt& stmt) {
         const Type type = check_expression(*stmt.value);
-        const bool is_enum = program.types.is_enum(type);
+        const bool is_data = program.types.is_data_enum(type);
+        const bool is_enum = program.types.is_enum(type) || is_data;
         if (type == Type::Nothing) {
             errors.add(stmt.value->spot, "This doesn't give back a value, so it can't be matched.");
         } else if (type != Type::Unknown && !is_enum && type != Type::Int && type != Type::String) {
@@ -1014,6 +1222,10 @@ private:
         stmt.slot = next_slot++;
         std::map<std::string, int> seen;
         for (CasePart& part : stmt.cases) {
+            if (is_data) {
+                check_data_case(stmt, part, type, seen);
+                continue;
+            }
             const Type case_type = check_expression(*part.value);
             const std::string key = fixed_value_text(*part.value);
             if (key.empty()) {
@@ -1393,6 +1605,16 @@ private:
             errors.add(expr.spot, decl.name + " has no member called " + expr.name + ".", close.empty() ? "" : "Did you mean " + close + "?");
             return Type::Unknown;
         }
+        if (program.types.is_data_enum(decl.type)) {
+            const std::string full = type_name(decl.type) + "." + expr.name;
+            if (!carried_places(decl.type, expr.name).empty()) {
+                const size_t count = carried_places(decl.type, expr.name).size();
+                errors.add(expr.spot, full + " carries " + (count == 1 ? "a value" : "values") + " (" + carried_words(decl.type, expr.name) + "), so it needs " + (count == 1 ? "it" : "them") + " in ( ).", "Like this: " + full + "(...)");
+                return Type::Unknown;
+            }
+            make_data_value(expr, decl.type, static_cast<int>(found - decl.members.begin()), {});
+            return decl.type;
+        }
         expr.kind = ExprKind::EnumValue;
         expr.number = static_cast<uint64_t>(found - decl.members.begin());
         return decl.type;
@@ -1427,6 +1649,10 @@ private:
         if (type == Type::Unknown) return Type::Unknown;
         if (!program.types.is_struct(type)) {
             errors.add(expr.left->spot, "Only structs have fields, but this is " + with_article(type) + ".");
+            return Type::Unknown;
+        }
+        if (program.types.is_data_enum(type) && expr.name.find('.') == std::string::npos) {
+            errors.add(expr.spot, type_name(type) + " is an enum, so it has no fields.", "Use match to get what it carries: case " + type_name(type) + "." + program.types.members_of(type)[0] + "(...)");
             return Type::Unknown;
         }
         const std::vector<StructField>& fields = program.types.fields_of(type);
@@ -1601,6 +1827,7 @@ private:
     }
 
     Type check_method_call(Expr& expr) {
+        if (const Type data = data_enum_named(*expr.left); data != Type::Nothing) return check_data_value(expr, data);
         // foes.spawn(), for a function of a file used with as
         if (expr.left->kind == ExprKind::Name && !find_variable(expr.left->name)) {
             const int target = alias_target(expr.left->name, expr.spot.file);
@@ -1705,7 +1932,11 @@ private:
         if (left == Type::Unknown || right == Type::Unknown) return answer;
         if (is_equality) {
             if (left == right && program.types.is_array(left)) errors.add(expr.spot, "Arrays can't be compared with == or !=.", "Compare their items in a loop.");
-            if (left == right && program.types.is_struct(left)) errors.add(expr.spot, "Structs can't be compared with == or !=.", "Compare their fields.");
+            if (left == right && program.types.is_data_enum(left)) {
+                errors.add(expr.spot, type_name(left) + " values can't be compared with == or !=, since their members carry values.", "Use match to see which member it is.");
+            } else if (left == right && program.types.is_struct(left)) {
+                errors.add(expr.spot, "Structs can't be compared with == or !=.", "Compare their fields.");
+            }
             if (left == right && program.types.is_function(left)) errors.add(expr.spot, "Function values can't be compared with == or !=.");
             if (left != right) errors.add(expr.spot, "== and != need both sides to be the same type, but this compares " + type_name(left) + " and " + type_name(right) + ".", is_number(left) && is_number(right) ? MATCH_NUMBERS : "");
             return Type::Bool;
@@ -2032,6 +2263,24 @@ private:
             const auto found = enums.find(type_name(type));
             if (found != enums.end()) {
                 for (size_t i = 0; i < found->second->members.size(); i++) out += (i > 0 ? "," : "") + found->second->members[i];
+            }
+            return out + "}";
+        }
+        if (program.types.is_data_enum(type)) {
+            // dNAME{MEMBER(FIELD=KIND;...)^MEMBER^...}
+            if (!with_fields) return "d" + name;
+            std::string out = "d" + name + "{";
+            const std::vector<std::string>& members = program.types.members_of(type);
+            for (size_t i = 0; i < members.size(); i++) {
+                out += (i > 0 ? "^" : "") + members[i];
+                const std::vector<int> places = carried_places(type, members[i]);
+                if (places.empty()) continue;
+                out += "(";
+                for (size_t j = 0; j < places.size(); j++) {
+                    const StructField& field = program.types.fields_of(type)[static_cast<size_t>(places[j])];
+                    out += (j > 0 ? ";" : "") + field.name.substr(members[i].size() + 1) + "=" + debug_kind(field.type, false);
+                }
+                out += ")";
             }
             return out + "}";
         }

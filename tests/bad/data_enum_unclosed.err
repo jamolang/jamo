@@ -1,0 +1,3 @@
+data_enum_unclosed.jamo line 3: This member needs a closing ) after what it carries.
+    end
+    ^

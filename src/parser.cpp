@@ -404,6 +404,24 @@ private:
             const Token& member = expect_name("a member name, like CALM");
             decl.members.push_back(member.text);
             decl.member_spots.push_back(member.spot);
+            // CIRCLE(radius: float): what the member carries
+            std::vector<StructField> carried;
+            if (next_is(TokenKind::LeftParen)) {
+                take();
+                while (true) {
+                    StructField field;
+                    const Token& field_name = expect_name("a name for what " + member.text + " carries, like radius: float");
+                    field.name = field_name.text;
+                    field.spot = field_name.spot;
+                    expect(TokenKind::Colon, "Each value a member carries needs a type.", "Like this: " + member.text + "(" + field.name + ": float)");
+                    field.type = parse_type();
+                    carried.push_back(field);
+                    if (!next_is(TokenKind::Comma)) break;
+                    take();
+                }
+                expect(TokenKind::RightParen, "This member needs a closing ) after what it carries.");
+            }
+            decl.member_fields.push_back(std::move(carried));
             expect_line_end();
         }
         take();

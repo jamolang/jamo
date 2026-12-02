@@ -47,7 +47,7 @@ const TOP_LINE = new RegExp(`^(const|var)\\s+(${NAME})\\b(.*)$`);
 const LOCAL_VAR = new RegExp(`^\\s+(?:var|const)\\s+(${NAME})\\b(.*)$`);
 const FOR_LINE = new RegExp(`^\\s+for\\s+(${NAME})\\s+in\\b`);
 const FIELD_LINE = new RegExp(`^\\s+(${NAME})\\s*:\\s*(.+?)\\s*(#.*)?$`);
-const MEMBER_LINE = new RegExp(`^\\s+(${NAME})\\s*(#.*)?$`);
+const MEMBER_LINE = new RegExp(`^\\s+(${NAME})\\s*(\\([^#]*\\))?\\s*(#.*)?$`);
 const USE_LINE = /^use\s+"([^"]+)"/;
 
 // The # lines straight above a line, without their #
@@ -114,7 +114,7 @@ function index_source(text, file) {
             continue;
         }
         if (block && block.kind === "enum" && (m = MEMBER_LINE.exec(line))) {
-            add({ name: m[1], kind: "member", owner: block.name, line: i, column: line.indexOf(m[1]), signature: `${block.name}.${m[1]}`, doc: (m[2] || "").replace(/^#\s?/, "") });
+            add({ name: m[1], kind: "member", owner: block.name, line: i, column: line.indexOf(m[1]), signature: `${block.name}.${m[1]}${m[2] || ""}`, doc: (m[3] || "").replace(/^#\s?/, "") });
             continue;
         }
         if (func && ((m = LOCAL_VAR.exec(line)) || (m = FOR_LINE.exec(line)))) {

@@ -93,6 +93,30 @@ end
 - A `case` needs a fixed value, and can't repeat one
 - A `match` on an enum must cover every member or have an `else`
 
+A member can carry values, written like a function's inputs:
+```
+enum Shape
+    CIRCLE(radius: float)
+    RECT(w: float, h: float)
+    EMPTY
+end
+
+var s = Shape.CIRCLE(2.0)
+match s
+    case Shape.CIRCLE(r)
+        print(r)
+    case Shape.RECT(w, _)
+        print(w)
+    else
+        print("empty")
+end
+```
+- Once any member carries something, the enum's values are made like structs: `Shape.CIRCLE(2.0)` with every value a member carries, in order, and `Shape.EMPTY` for one that carries nothing. Assigning one shares it, like a struct
+- `case Shape.CIRCLE(r)` runs for that member, with each name a new variable holding what it carries, in order. `_` skips one. `case Shape.CIRCLE` without `( )` only checks the member. A case needs a name for every value, and only names
+- What a member carries can only be reached through `match`. These values can't be compared with `==` or `!=`
+- A member can carry the enum it's in, like `NODE(left: Tree, right: Tree)`
+- `print` shows `Shape.RECT(3.0, 4.0)`. Such an enum can have functions, like a struct: `func Shape.area(): float`
+
 ## Function values
 ```
 func double(n: int): int

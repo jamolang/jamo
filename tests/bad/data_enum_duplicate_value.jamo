@@ -1,0 +1,7 @@
+enum Shape
+    RECT(w: float, w: float)
+end
+
+func main()
+    print(Shape.RECT(1.0, 2.0))
+end

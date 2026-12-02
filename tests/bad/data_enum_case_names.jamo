@@ -1,0 +1,14 @@
+enum Shape
+    CIRCLE(radius: float)
+    EMPTY
+end
+
+func main()
+    var a = Shape.CIRCLE(1.0)
+    match a
+        case Shape.CIRCLE(r, s)
+            print(r)
+        case Shape.EMPTY
+            print("empty")
+    end
+end

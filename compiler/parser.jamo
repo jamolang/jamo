@@ -604,7 +604,7 @@ func Parser.parse_enum()
         return
     end
     var own = self.own_type(name.text)
-    var decl = EnumDecl{name: own, line: name.line, column: name.column, length: name.length, file: self.program.current_file, type: self.program.types.named(own), members: [], member_lines: [], member_columns: [], member_lengths: []}
+    var decl = EnumDecl{name: own, line: name.line, column: name.column, length: name.length, file: self.program.current_file, type: self.program.types.named(own), members: [], member_fields: [], member_lines: [], member_columns: [], member_lengths: []}
     self.expect_line_end()
     if self.stopped
         return
@@ -622,6 +622,37 @@ func Parser.parse_enum()
         decl.member_lines.add(member.line)
         decl.member_columns.add(member.column)
         decl.member_lengths.add(member.length)
+        # CIRCLE(radius: float): what the member carries
+        var carried: [StructField] = []
+        if self.next_is(TK_LEFT_PAREN)
+            self.take()
+            var more = true
+            while more
+                var field_name = self.expect_name("a name for what " + member.text + " carries, like radius: float")
+                if self.stopped
+                    return
+                end
+                self.expect(TK_COLON, "Each value a member carries needs a type.", "Like this: " + member.text + "(" + field_name.text + ": float)")
+                if self.stopped
+                    return
+                end
+                var type = self.parse_type()
+                if self.stopped
+                    return
+                end
+                carried.add(StructField{name: field_name.text, line: field_name.line, column: field_name.column, length: field_name.length, type: type})
+                if self.next_is(TK_COMMA)
+                    self.take()
+                else
+                    more = false
+                end
+            end
+            self.expect(TK_RIGHT_PAREN, "This member needs a closing ) after what it carries.", "")
+            if self.stopped
+                return
+            end
+        end
+        decl.member_fields.add(carried)
         self.expect_line_end()
         if self.stopped
             return

@@ -1,0 +1,6 @@
+square 1.0
+circle 2.0
+circle 9.0
+[Shape.SQUARE(1.0), Shape.CIRCLE(2.0), Shape.CIRCLE(9.0)]
+Box{size: 2}
+Shape.DOT

@@ -343,6 +343,13 @@ func Checker.check()
             self.check_struct_isnt_endless(decl.type, decl.name, decl.line, decl.column, decl.length, decl.file)
         end
     end
+    for decl in self.program.enums
+        for carried in decl.member_fields
+            for field in carried
+                self.check_type_exists(field.type, field.line, field.column, field.length, decl.file)
+            end
+        end
+    end
     # Copies of generic functions join the end of the list as they're needed, and get checked in turn.
     # The setup comes first, so every function knows the variables outside functions
     var setup = new_function()
@@ -805,9 +812,263 @@ func Checker.check_enums()
             end
         end
         var entry = self.program.types.entry(decl.type)
-        entry.is_enum = true
+        var carries = false
+        for carried in decl.member_fields
+            if len(carried) > 0
+                carries = true
+            end
+        end
+        if not carries
+            entry.is_enum = true
+            entry.members = decl.members
+            continue
+        end
+        var fields = [StructField{name: "(member)", line: decl.line, column: decl.column, length: decl.length, type: TYPE_INT}]
+        for m in 0..len(decl.members)
+            var carried = decl.member_fields[m]
+            for j in 0..len(carried)
+                for k in 0..j
+                    if carried[k].name == carried[j].name
+                        self.add(carried[j].line, carried[j].column, carried[j].length, decl.file, decl.members[m] + " already carries something called " + carried[j].name + ".", "")
+                    end
+                end
+                fields.add(StructField{name: decl.members[m] + "." + carried[j].name, line: carried[j].line, column: carried[j].column, length: carried[j].length, type: carried[j].type})
+            end
+        end
+        entry.is_struct = true
+        entry.is_data = true
         entry.members = decl.members
+        entry.fields = fields
     end
+end
+
+# --- Enums whose members carry values ---
+
+func Checker.is_data_enum(type: int): bool
+    return type_is_custom(type) and self.program.types.entry(type).is_data
+end
+
+# The places of the fields member carries, in order
+func Checker.carried_places(type: int, member: string): [int]
+    var places: [int] = []
+    var fields = self.fields_of(type)
+    for i in 1..len(fields)
+        if len(fields[i].name) > len(member) and starts_with(fields[i].name, member + ".")
+            places.add(i)
+        end
+    end
+    return places
+end
+
+# What a member carries, written out for messages, like radius: float
+func Checker.carried_words(type: int, member: string): string
+    var words = ""
+    for place in self.carried_places(type, member)
+        var field = self.fields_of(type)[place]
+        if words != ""
+            words += ", "
+        end
+        words += slice(field.name, len(member) + 1, len(field.name)) + ": " + self.type_name(field.type)
+    end
+    return words
+end
+
+func value_words(count: int, one: string, many: string): string
+    if count == 1
+        return string(count) + one
+    end
+    return string(count) + many
+end
+
+# Shape in Shape.CIRCLE, or foes.Shape in foes.Shape.CIRCLE, when it names an enum whose members carry values
+func Checker.data_enum_named(place: int): int
+    var left = self.ex(place)
+    if left.kind == EX_FIELD and self.ex(left.left).kind == EX_NAME and self.find_variable(self.ex(left.left).name).slot == -1
+        var target = self.alias_target(self.ex(left.left).name, left.file)
+        if target >= 0 and self.enums.has(left.name + " (in " + self.program.file_names[target] + ")")
+            left.name = left.name + " (in " + self.program.file_names[target] + ")"
+            left.kind = EX_NAME
+            left.left = -1
+        end
+    end
+    if left.kind != EX_NAME or self.find_variable(left.name).slot != -1 or not self.enums.has(left.name)
+        return TYPE_NOTHING
+    end
+    var type = self.program.enums[self.enums.get(left.name)].type
+    if self.is_data_enum(type)
+        return type
+    end
+    return TYPE_NOTHING
+end
+
+# Which member name is, or -1 after saying so
+func Checker.data_member(type: int, name: string, spot: Expr): int
+    var members = self.program.types.entry(type).members
+    for i in 0..len(members)
+        if members[i] == name
+            return i
+        end
+    end
+    self.add_at(spot, self.type_name(type) + " has no member called " + name + ".", did_you_mean(closest(name, members), ""))
+    return -1
+end
+
+# Makes the expression at place a new value of member: a struct literal with the member's number first, then what
+# it carries
+func Checker.make_data_value(place: int, type: int, member: int, values: [int])
+    var e = self.ex(place)
+    var places = self.carried_places(type, self.program.types.entry(type).members[member])
+    var number = self.program.new_expr(EX_NUMBER, e.line, e.column, e.length)
+    var n = self.ex(number)
+    n.file = e.file
+    n.number = member
+    n.type = TYPE_INT
+    e.kind = EX_STRUCT_LITERAL
+    e.name = self.type_name(type)
+    e.left = -1
+    e.inputs = [number]
+    e.field_numbers = [0]
+    for i in 0..len(values)
+        if i < len(places)
+            e.inputs.add(values[i])
+            e.field_numbers.add(places[i])
+        end
+    end
+end
+
+# Shape.CIRCLE(2.0)
+func Checker.check_data_value(place: int, type: int): int
+    var e = self.ex(place)
+    var member = self.data_member(type, e.name, e)
+    if member < 0
+        for input in e.inputs
+            self.check_expression(input)
+        end
+        return TYPE_UNKNOWN
+    end
+    var full = self.type_name(type) + "." + e.name
+    var places = self.carried_places(type, e.name)
+    if len(places) == 0
+        for input in e.inputs
+            self.check_expression(input)
+        end
+        self.add_at(e, full + " carries nothing, so it doesn't take ( ).", "Write it as " + full)
+        return TYPE_UNKNOWN
+    end
+    if len(e.inputs) != len(places)
+        for input in e.inputs
+            self.check_expression(input)
+        end
+        self.add_at(e, full + " carries " + value_words(len(places), " value", " values") + " (" + self.carried_words(type, e.name) + "), but this gives it " + string(len(e.inputs)) + ".", "")
+        return TYPE_UNKNOWN
+    end
+    for i in 0..len(places)
+        var field = self.fields_of(type)[places[i]]
+        var word = slice(field.name, len(e.name) + 1, len(field.name))
+        self.name_function(e.inputs[i], word)
+        var value = self.check_wanting(e.inputs[i], field.type)
+        if value == TYPE_NOTHING
+            self.add_at(self.ex(e.inputs[i]), "This doesn't give back a value, so " + full + " can't carry it.", "")
+        elif value != TYPE_UNKNOWN and value != field.type
+            self.add_at(self.ex(e.inputs[i]), full + "'s " + word + " must be " + self.with_article(field.type) + ", but this is " + self.with_article(value) + ".", "")
+        end
+    end
+    self.make_data_value(place, type, member, e.inputs)
+    return type
+end
+
+# case Shape.CIRCLE(r) or case Shape.EMPTY in a match on an enum whose members carry values. The case becomes its
+# member's number, and each name becomes a variable holding what the member carries, read from the matched value
+func Checker.check_data_case(s: Stmt, part: CasePart, type: int, seen: Dict)
+    var value = self.ex(part.value)
+    var names: [int] = []
+    var named = TYPE_NOTHING
+    var members = self.program.types.entry(type).members
+    if (value.kind == EX_METHOD_CALL or value.kind == EX_FIELD) and value.left >= 0
+        named = self.data_enum_named(value.left)
+    end
+    if named == TYPE_NOTHING
+        self.check_expression(part.value)
+        var example = ""
+        if len(self.carried_places(type, members[0])) > 0
+            example = "(...)"
+        end
+        self.add_at(value, "A case here needs one of " + self.type_name(type) + "'s members, like case " + self.type_name(type) + "." + members[0] + example + ".", "")
+        self.check_block(part.body)
+        return
+    end
+    if named != type
+        self.add_at(value, "This match is on " + self.with_article(type) + ", but this case is " + self.with_article(named) + ".", "")
+        self.check_block(part.body)
+        return
+    end
+    var member = self.data_member(type, value.name, value)
+    if member < 0
+        self.check_block(part.body)
+        return
+    end
+    var full = self.type_name(type) + "." + value.name
+    if seen.has(full)
+        self.add_at(value, "This case is already covered on line " + string(seen.get(full)) + ".", "")
+    else
+        seen.set(full, value.line)
+    end
+    var places = self.carried_places(type, value.name)
+    if value.kind == EX_METHOD_CALL
+        if len(places) == 0
+            self.add_at(value, full + " carries nothing, so its case doesn't take ( ).", "Write it as case " + full)
+        else
+            if len(value.inputs) != len(places)
+                self.add_at(value, full + " carries " + value_words(len(places), " value", " values") + " (" + self.carried_words(type, value.name) + "), so its case needs " + value_words(len(places), " name", " names") + ", but this has " + string(len(value.inputs)) + ".", "Use _ for one you don't need.")
+            end
+            for input in value.inputs
+                if self.ex(input).kind != EX_NAME
+                    var words = self.carried_words(type, value.name)
+                    self.add_at(self.ex(input), "A case can only take names here, for the values " + full + " carries.", "Like this: case " + full + "(" + slice(words, 0, find(words, ":")) + ")")
+                end
+            end
+            names = value.inputs
+        end
+    end
+    # The matched value, kept in the match's slot, as a variable no Jamo name can match
+    var kept = "(match " + string(s.slot) + ")"
+    var body: [int] = []
+    for i in 0..len(names)
+        var name_expr = self.ex(names[i])
+        if i < len(places) and name_expr.kind == EX_NAME and name_expr.name != "_"
+            var read = self.program.new_expr(EX_FIELD, name_expr.line, name_expr.column, name_expr.length)
+            var r = self.ex(read)
+            r.file = name_expr.file
+            r.name = self.fields_of(type)[places[i]].name
+            var holder = self.program.new_expr(EX_NAME, name_expr.line, name_expr.column, name_expr.length)
+            self.ex(holder).file = name_expr.file
+            self.ex(holder).name = kept
+            r.left = holder
+            var var_place = self.program.new_stmt(ST_VAR, name_expr.line, name_expr.column, name_expr.length)
+            var v = self.program.stmts[var_place]
+            v.file = name_expr.file
+            v.name = name_expr.name
+            v.name_line = name_expr.line
+            v.name_column = name_expr.column
+            v.name_length = name_expr.length
+            v.value = read
+            body.add(var_place)
+        end
+    end
+    for statement in part.body
+        body.add(statement)
+    end
+    part.body = body
+    var number = self.program.new_expr(EX_NUMBER, value.line, value.column, value.length)
+    var n = self.ex(number)
+    n.file = value.file
+    n.number = member
+    n.type = TYPE_INT
+    part.value = number
+    self.scopes.add(new_scope())
+    self.declare(kept, Variable{capture: -1, type: type, slot: s.slot, read_only: true, used: true, warn_if_unused: false, line: s.line, column: s.column, length: s.length, file: s.file})
+    self.check_block(part.body)
+    self.scopes.pop()
 end
 
 # A generic struct's type names can only be checked once every struct and enum has its name
@@ -1363,7 +1624,7 @@ func Checker.check_struct_isnt_endless(struct_type: int, struct_name: string, li
                 seen = true
             end
         end
-        if not self.is_struct(type) or seen
+        if not self.is_struct(type) or self.is_data_enum(type) or seen
             continue
         end
         visited.add(type)
@@ -1697,7 +1958,8 @@ end
 
 func Checker.check_match(s: Stmt)
     var type = self.check_expression(s.value)
-    var is_enum = self.is_enum(type)
+    var is_data = self.is_data_enum(type)
+    var is_enum = self.is_enum(type) or is_data
     var value = self.ex(s.value)
     if type == TYPE_NOTHING
         self.add_at(value, "This doesn't give back a value, so it can't be matched.", "")
@@ -1708,6 +1970,10 @@ func Checker.check_match(s: Stmt)
     self.next_slot += 1
     var seen = new_dict()
     for part in s.cases
+        if is_data
+            self.check_data_case(s, part, type, seen)
+            continue
+        end
         var case_type = self.check_expression(part.value)
         var case_value = self.ex(part.value)
         var key = self.fixed_value_text(part.value)
@@ -2210,6 +2476,22 @@ func Checker.check_enum_value(place: int, decl: EnumDecl): int
         self.add_at(e, decl.name + " has no member called " + e.name + ".", did_you_mean(close, ""))
         return TYPE_UNKNOWN
     end
+    if self.is_data_enum(decl.type)
+        var full = self.type_name(decl.type) + "." + e.name
+        var count = len(self.carried_places(decl.type, e.name))
+        if count > 0
+            var amount = "values"
+            var them = "them"
+            if count == 1
+                amount = "a value"
+                them = "it"
+            end
+            self.add_at(e, full + " carries " + amount + " (" + self.carried_words(decl.type, e.name) + "), so it needs " + them + " in ( ).", "Like this: " + full + "(...)")
+            return TYPE_UNKNOWN
+        end
+        self.make_data_value(place, decl.type, found, [])
+        return decl.type
+    end
     e.kind = EX_ENUM_VALUE
     e.number = found
     return decl.type
@@ -2251,6 +2533,10 @@ func Checker.check_field(place: int): int
     end
     if not self.is_struct(type)
         self.add_at(self.ex(e.left), "Only structs have fields, but this is " + self.with_article(type) + ".", "")
+        return TYPE_UNKNOWN
+    end
+    if self.is_data_enum(type) and find(e.name, ".") < 0
+        self.add_at(e, self.type_name(type) + " is an enum, so it has no fields.", "Use match to get what it carries: case " + self.type_name(type) + "." + self.program.types.entry(type).members[0] + "(...)")
         return TYPE_UNKNOWN
     end
     var fields = self.fields_of(type)
@@ -2461,6 +2747,10 @@ end
 
 func Checker.check_method_call(place: int): int
     var e = self.ex(place)
+    var data = self.data_enum_named(e.left)
+    if data != TYPE_NOTHING
+        return self.check_data_value(place, data)
+    end
     # foes.spawn(), for a function of a file used with as
     if self.ex(e.left).kind == EX_NAME and self.find_variable(self.ex(e.left).name).slot == -1
         var target = self.alias_target(self.ex(e.left).name, e.file)
@@ -2602,7 +2892,9 @@ func Checker.check_binary(place: int): int
         if left == right and self.is_array(left)
             self.add_at(e, "Arrays can't be compared with == or !=.", "Compare their items in a loop.")
         end
-        if left == right and self.is_struct(left)
+        if left == right and self.is_data_enum(left)
+            self.add_at(e, self.type_name(left) + " values can't be compared with == or !=, since their members carry values.", "Use match to see which member it is.")
+        elif left == right and self.is_struct(left)
             self.add_at(e, "Structs can't be compared with == or !=.", "Compare their fields.")
         end
         if left == right and self.program.types.is_function(left)
@@ -3261,6 +3553,32 @@ func Checker.debug_kind(type: int, with_fields: bool): string
                     out += ","
                 end
                 out += members[i]
+            end
+        end
+        return out + "}"
+    end
+    if entry.is_data
+        # dNAME{MEMBER(FIELD=KIND;...)^MEMBER^...}
+        if not with_fields
+            return "d" + name
+        end
+        var out = "d" + name + "{"
+        for i in 0..len(entry.members)
+            if i > 0
+                out += "^"
+            end
+            out += entry.members[i]
+            var places = self.carried_places(type, entry.members[i])
+            if len(places) > 0
+                out += "("
+                for j in 0..len(places)
+                    var field = self.fields_of(type)[places[j]]
+                    if j > 0
+                        out += ";"
+                    end
+                    out += slice(field.name, len(entry.members[i]) + 1, len(field.name)) + "=" + self.debug_kind(field.type, false)
+                end
+                out += ")"
             end
         end
         return out + "}"

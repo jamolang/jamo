@@ -85,6 +85,7 @@ struct TypeEntry
     is_function: bool      # A function type, with its inputs in args and its answer in element
     is_struct: bool
     is_enum: bool
+    is_data: bool          # An enum whose members carry values, kept like a struct: which member, then each member's values
     is_generic: bool
     element: int
     name: string
@@ -219,6 +220,7 @@ struct EnumDecl
     file: int
     type: int
     members: [string]
+    member_fields: [[StructField]]   # What each member carries, like radius in CIRCLE(radius: float)
     member_lines: [int]
     member_columns: [int]
     member_lengths: [int]
@@ -294,7 +296,7 @@ func TypeTable.array_of(element: int): int
             return TYPE_FIRST_CUSTOM + i
         end
     end
-    self.entries.add(TypeEntry{is_array: true, is_function: false, is_struct: false, is_enum: false, is_generic: false, element: element, name: "", base: "", args: [], fields: [], members: []})
+    self.entries.add(TypeEntry{is_array: true, is_function: false, is_struct: false, is_enum: false, is_data: false, is_generic: false, element: element, name: "", base: "", args: [], fields: [], members: []})
     return TYPE_FIRST_CUSTOM + len(self.entries) - 1
 end
 
@@ -305,7 +307,7 @@ func TypeTable.named(name: string): int
             return TYPE_FIRST_CUSTOM + i
         end
     end
-    self.entries.add(TypeEntry{is_array: false, is_function: false, is_struct: false, is_enum: false, is_generic: false, element: TYPE_NOTHING, name: name, base: "", args: [], fields: [], members: []})
+    self.entries.add(TypeEntry{is_array: false, is_function: false, is_struct: false, is_enum: false, is_data: false, is_generic: false, element: TYPE_NOTHING, name: name, base: "", args: [], fields: [], members: []})
     return TYPE_FIRST_CUSTOM + len(self.entries) - 1
 end
 
@@ -329,7 +331,7 @@ func TypeTable.generic(base: string, args: [int]): int
     for arg in args
         kept.add(arg)
     end
-    self.entries.add(TypeEntry{is_array: false, is_function: false, is_struct: false, is_enum: false, is_generic: true, element: TYPE_NOTHING, name: full, base: base, args: kept, fields: [], members: []})
+    self.entries.add(TypeEntry{is_array: false, is_function: false, is_struct: false, is_enum: false, is_data: false, is_generic: true, element: TYPE_NOTHING, name: full, base: base, args: kept, fields: [], members: []})
     return TYPE_FIRST_CUSTOM + len(self.entries) - 1
 end
 
@@ -353,7 +355,7 @@ func TypeTable.function_of(inputs: [int], answer: int): int
     for input in inputs
         kept.add(input)
     end
-    self.entries.add(TypeEntry{is_array: false, is_function: true, is_struct: false, is_enum: false, is_generic: false, element: answer, name: "", base: "", args: kept, fields: [], members: []})
+    self.entries.add(TypeEntry{is_array: false, is_function: true, is_struct: false, is_enum: false, is_data: false, is_generic: false, element: answer, name: "", base: "", args: kept, fields: [], members: []})
     return TYPE_FIRST_CUSTOM + len(self.entries) - 1
 end
 

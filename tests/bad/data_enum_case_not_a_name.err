@@ -1,0 +1,4 @@
+data_enum_case_not_a_name.jamo line 9: A case can only take names here, for the values Shape.CIRCLE carries.
+            case Shape.CIRCLE(1.0)
+                              ^^^
+Like this: case Shape.CIRCLE(radius)

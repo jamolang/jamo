@@ -1,0 +1,4 @@
+data_enum_compare.jamo line 8: Shape values can't be compared with == or !=, since their members carry values.
+        print(a == a)
+              ^^^^^^
+Use match to see which member it is.

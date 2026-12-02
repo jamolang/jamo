@@ -1,0 +1,4 @@
+data_enum_missing_case.jamo line 8: This match doesn't cover Shape.EMPTY.
+        match a
+        ^^^^^
+Add a case for it, or an else.

@@ -1,0 +1,3 @@
+data_enum_duplicate_value.jamo line 2: RECT already carries something called w.
+        RECT(w: float, w: float)
+                       ^
