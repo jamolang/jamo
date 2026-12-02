@@ -2,7 +2,7 @@
 
 What changed in each version of Jamo.
 
-## Not released yet
+## 0.8.0
 
 - **Faster divisibility checks.** `if n % 3 == 0` (and `!=`, in `if`, `elif` and `while`, for any whole-number divisor of 2 or more) now checks with one multiply and a compare instead of working out the remainder. The loop benchmark went from 0.066 s to 0.046 s, now faster than C at -O2.
 - **Tasks: several jobs at once.** `tasks.jamo` has `spawn(func() => ...)` to start a task, and `next_turn()`, `wait_seconds(...)`, `wait_until(...)` and `wait_all()` to let others run. They take turns on one processor core, so there's nothing to lock, and while every task waits the program sleeps without using the processor. Each task has its own stack (a Windows fiber), the memory cleaner looks through every waiting task's stack, and each keeps its own `try` and line numbers for errors. Guide section 34.
