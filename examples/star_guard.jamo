@@ -12,12 +12,23 @@ use "text.jamo"
 
 const WIDTH = 800
 const HEIGHT = 600
-const SCALE = 4.0
+const SCALE = 3.4
+const SHIP_SCALE = 3.2
+const RING_LIFE = 0.45
 const SHIP_SPEED = 260.0
 const SHOT_SPEED = 620.0
 const SHOT_GAP = 0.14
 const SAFE_SPAWN = 160.0
 const BEST_FILE = "star_guard_best.txt"
+
+# A shockwave that grows and fades where a drone blew up
+struct Ring
+    x: float
+    y: float
+    radius: float
+    life: float
+    color: Color
+end
 
 struct Shot
     x: float
@@ -35,6 +46,7 @@ struct Drone
     health: int
     kind: int
     age: float
+    flash: float                              # flashes white for a moment when hit
     move: func(Drone, float, float, float)   # how it moves: the drone, the ship's x and y, and the frame's seconds
 end
 
@@ -51,6 +63,10 @@ struct Game
     hurt: float
     over: bool
     wave_timer: float
+    rings: [Ring]
+    tilt: float                               # the ship leans into its turns
+    move_x: float
+    move_y: float
 end
 
 # --- How each kind of drone moves, written in place ---
@@ -100,7 +116,7 @@ func read_best(): int
 end
 
 func new_game(best: int): Game
-    return Game{x: float(WIDTH) / 2.0, y: float(HEIGHT) / 2.0, shots: [], drones: [], cooldown: 0.0, wave: 0, score: 0, best: best, lives: 3, hurt: 0.0, over: false, wave_timer: 1.0}
+    return Game{x: float(WIDTH) / 2.0, y: float(HEIGHT) / 2.0, shots: [], drones: [], cooldown: 0.0, wave: 0, score: 0, best: best, lives: 3, hurt: 0.0, over: false, wave_timer: 1.0, rings: [], tilt: 0.0, move_x: 0.0, move_y: 0.0}
 end
 
 # A new drone just off a random edge
@@ -148,7 +164,7 @@ func spawn(game: Game)
         end
     end
     var angle = random_float() * pi() * 2.0
-    game.drones.add(Drone{x: x, y: y, vx: cos(angle) * 160.0, vy: sin(angle) * 160.0, health: health, kind: kind, age: 0.0, move: move})
+    game.drones.add(Drone{x: x, y: y, vx: cos(angle) * 160.0, vy: sin(angle) * 160.0, health: health, kind: kind, age: 0.0, flash: 0.0, move: move})
 end
 
 func next_wave(game: Game)
@@ -167,6 +183,9 @@ func step(game: Game, dt: float, mx: float, my: float, aim_x: float, aim_y: floa
         mx = mx / size
         my = my / size
     end
+    game.move_x = mx
+    game.move_y = my
+    game.tilt += (mx * 0.35 - game.tilt) * min(1.0, dt * 10.0)
     game.x = clamp(game.x + mx * SHIP_SPEED * dt, 16.0, float(WIDTH) - 16.0)
     game.y = clamp(game.y + my * SHIP_SPEED * dt, 56.0, float(HEIGHT) - 16.0)
 
@@ -192,12 +211,14 @@ func step(game: Game, dt: float, mx: float, my: float, aim_x: float, aim_y: floa
     var drones_kept: [Drone] = []
     for d in game.drones
         d.age += dt
+        d.flash = max(0.0, d.flash - dt)
         d.move(d, game.x, game.y, dt)
         var alive = true
         for s in game.shots
             if s.life > 0.0 and (s.x - d.x) * (s.x - d.x) + (s.y - d.y) * (s.y - d.y) < 18.0 * 18.0
                 s.life = 0.0
                 d.health -= 1
+                d.flash = 0.12
                 sparks.burst(s.x, s.y, 6, rgb(255, 240, 180), 120.0, 0.3)
             end
         end
@@ -205,11 +226,13 @@ func step(game: Game, dt: float, mx: float, my: float, aim_x: float, aim_y: floa
             alive = false
             game.score += 10 * (d.kind + 1) * game.wave
             sparks.burst(d.x, d.y, 30, drone_color(d.kind), 260.0, 0.7)
+            game.rings.add(Ring{x: d.x, y: d.y, radius: 10.0, life: RING_LIFE, color: drone_color(d.kind)})
         elif game.hurt <= 0.0 and (game.x - d.x) * (game.x - d.x) + (game.y - d.y) * (game.y - d.y) < 26.0 * 26.0
             alive = false
             game.lives -= 1
             game.hurt = 1.5
             sparks.burst(game.x, game.y, 50, rgb(120, 200, 255), 320.0, 0.9)
+            game.rings.add(Ring{x: game.x, y: game.y, radius: 20.0, life: RING_LIFE, color: rgb(140, 210, 255)})
             if game.lives <= 0
                 game.over = true
                 game.best = max_int(game.best, game.score)
@@ -221,6 +244,15 @@ func step(game: Game, dt: float, mx: float, my: float, aim_x: float, aim_y: floa
         end
     end
     game.drones = drones_kept
+    var rings_kept: [Ring] = []
+    for r in game.rings
+        r.life -= dt
+        r.radius += 280.0 * dt
+        if r.life > 0.0
+            rings_kept.add(r)
+        end
+    end
+    game.rings = rings_kept
     if len(game.drones) == 0
         game.wave_timer -= dt
         if game.wave_timer <= 0.0
@@ -249,38 +281,171 @@ end
 
 # --- Drawing ---
 
-func draw(screen: Gfx, game: Game, ship: Sheet, drone_sheet: Sheet, blink: Animation, sparks: Particles, time: float)
-    screen.clear(rgb(10, 12, 26))
-    for i in 0..60
-        var sx = float((i * 137) % WIDTH)
-        var sy = float((i * 211 + int(time * 20.0) * (i % 3 + 1)) % HEIGHT)
-        screen.rect(sx, sy, 2.0, 2.0, rgba(200, 210, 255, 60 + (i % 4) * 40))
+func fade(c: Color, amount: float): Color
+    return Color{red: c.red, green: c.green, blue: c.blue, alpha: c.alpha * amount}
+end
+
+# A soft glow: see-through circles, bigger and fainter toward the outside
+func glow(screen: Gfx, x: float, y: float, radius: float, color: Color, strength: float)
+    for i in 0..4
+        var k = float(i + 1) / 4.0
+        screen.circle(x, y, radius * (1.8 - k), fade(color, strength * 0.16 * k))
+    end
+end
+
+# A circle's outline, made of short lines
+func ring(screen: Gfx, x: float, y: float, radius: float, thickness: float, color: Color)
+    for i in 0..32
+        var a = float(i) / 32.0 * pi() * 2.0
+        var b = float(i + 1) / 32.0 * pi() * 2.0
+        screen.line(x + cos(a) * radius, y + sin(a) * radius, x + cos(b) * radius, y + sin(b) * radius, thickness, color)
+    end
+end
+
+func centered(screen: Gfx, words: string, y: float, size: float, color: Color)
+    screen.text(words, (float(WIDTH) - screen.text_width(words, size)) / 2.0, y, size, color)
+end
+
+func draw_space(screen: Gfx, time: float)
+    # A dark sky, a little bluer toward the bottom
+    for band in 0..15
+        var k = float(band) / 15.0
+        screen.rect(0.0, float(band) * 40.0, float(WIDTH), 41.0, rgb(7 + int(k * 9.0), 8 + int(k * 8.0), 22 + int(k * 22.0)))
+    end
+    # Slow clouds of glowing gas
+    glow(screen, 170.0 + sin(time * 0.05) * 50.0, 430.0, 320.0, rgb(110, 50, 200), 0.55)
+    glow(screen, 650.0, 170.0 + cos(time * 0.04) * 40.0, 280.0, rgb(30, 100, 210), 0.55)
+    glow(screen, 560.0 + cos(time * 0.03) * 30.0, 540.0, 200.0, rgb(210, 50, 120), 0.35)
+    # Stars in three layers: far ones small and slow, near ones bigger, faster and twinkling
+    for i in 0..120
+        var layer = i % 3
+        var speed = 6.0 + float(layer) * 16.0
+        var sx = float((i * 137 + layer * 53) % WIDTH)
+        var sy = float((i * 211 + int(time * speed)) % HEIGHT)
+        var twinkle = 0.55 + 0.45 * sin(time * (1.5 + float(i % 7) * 0.4) + float(i))
+        var size = 1.0 + float(layer) * 0.7
+        screen.rect(sx, sy, size, size, rgba(210, 220, 255, int((70.0 + float(layer) * 60.0) * twinkle)))
+        if layer == 2 and i % 4 == 2
+            screen.circle(sx + size / 2.0, sy + size / 2.0, 5.0, rgba(150, 180, 255, int(45.0 * twinkle)))
+        end
+    end
+    # A faint grid on the arena floor
+    var grid = rgba(120, 140, 255, 13)
+    for gx in 1..16
+        screen.rect(float(gx) * 50.0, 44.0, 1.0, float(HEIGHT) - 44.0, grid)
+    end
+    for gy in 1..12
+        screen.rect(0.0, float(gy) * 50.0, float(WIDTH), 1.0, grid)
+    end
+end
+
+func draw_ship(screen: Gfx, game: Game, ship: Sheet, time: float)
+    # The engine's flame, longer while moving, flickering
+    var push = 0.6 + 0.4 * min(1.0, sqrt(game.move_x * game.move_x + game.move_y * game.move_y))
+    var flicker = 0.85 + 0.15 * sin(time * 47.0)
+    var tail = game.y + 17.0
+    glow(screen, game.x, tail + 8.0, 18.0 * push, rgb(255, 130, 50), 0.9)
+    screen.circle(game.x, tail + 4.0 * push * flicker, 5.0 * push, rgba(255, 230, 170, 240))
+    screen.circle(game.x, tail + 10.0 * push * flicker, 3.6 * push, rgba(255, 150, 70, 210))
+    screen.circle(game.x, tail + 15.0 * push * flicker, 2.2 * push, rgba(255, 90, 50, 150))
+    glow(screen, game.x, game.y, 28.0, rgb(80, 160, 255), 0.6)
+    screen.sprite_turned(ship, 0, game.x, game.y, SHIP_SCALE, game.tilt, false)
+    # A shield for a moment after a hit, while drones can't hurt it
+    if game.hurt > 0.0
+        var pulse = 0.6 + 0.4 * sin(time * 12.0)
+        var left = min(1.0, game.hurt / 0.4)
+        glow(screen, game.x, game.y, 34.0, rgb(120, 220, 255), 0.5 * pulse * left)
+        ring(screen, game.x, game.y, 30.0, 2.0, rgba(160, 235, 255, int(190.0 * pulse * left)))
+    end
+end
+
+func draw_hud(screen: Gfx, game: Game, ship: Sheet)
+    screen.rect(0.0, 0.0, float(WIDTH), 44.0, rgba(5, 7, 18, 215))
+    screen.rect(0.0, 44.0, float(WIDTH), 1.0, rgba(120, 150, 255, 70))
+    var label = rgb(130, 140, 190)
+    screen.text("SCORE", 16.0, 4.0, 12.0, label)
+    screen.text(commas(game.score), 16.0, 16.0, 22.0, rgb(240, 242, 255))
+    screen.text("BEST", 190.0, 4.0, 12.0, label)
+    screen.text(commas(game.best), 190.0, 16.0, 22.0, rgb(255, 215, 120))
+    centered(screen, f"WAVE {game.wave}", 10.0, 24.0, rgb(200, 210, 255))
+    screen.text("LIVES", float(WIDTH) - 150.0, 4.0, 12.0, label)
+    for i in 0..game.lives
+        screen.sprite_turned(ship, 0, float(WIDTH) - 136.0 + float(i) * 26.0, 30.0, 1.6, 0.0, false)
+    end
+end
+
+func draw(screen: Gfx, game: Game, ship: Sheet, drone_sheet: Sheet, blink: Animation, sparks: Particles, time: float, cursor_x: float, cursor_y: float)
+    draw_space(screen, time)
+    for r in game.rings
+        var left = r.life / RING_LIFE
+        glow(screen, r.x, r.y, r.radius * 0.8, r.color, 0.35 * left)
+        ring(screen, r.x, r.y, r.radius, 1.0 + 3.0 * left, fade(r.color, left))
     end
     for s in game.shots
-        screen.circle(s.x, s.y, 4.0, rgb(255, 250, 200))
+        glow(screen, s.x, s.y, 11.0, rgb(255, 210, 110), 0.9)
+        screen.line(s.x - s.vx * 0.035, s.y - s.vy * 0.035, s.x, s.y, 4.0, rgba(255, 200, 110, 150))
+        screen.circle(s.x, s.y, 3.6, rgb(255, 252, 230))
     end
     for d in game.drones
+        var c = drone_color(d.kind)
+        var pulse = 0.75 + 0.25 * sin(d.age * 4.0 + float(d.kind))
+        glow(screen, d.x, d.y, 26.0, c, 0.6 * pulse)
         var wobble = sin(d.age * 6.0) * 0.2
         screen.sprite_turned(drone_sheet, d.kind * 2 + blink.frame(), d.x, d.y, SCALE, wobble, false)
+        if d.flash > 0.0
+            screen.circle(d.x, d.y, 19.0, rgba(255, 255, 255, int(d.flash / 0.12 * 200.0)))
+        end
+        if d.kind > 0
+            for h in 0..d.health
+                screen.rect(d.x - 9.0 + float(h) * 7.0, d.y - 23.0, 5.0, 3.0, fade(c, 0.9))
+            end
+        end
     end
-    if not game.over and (game.hurt <= 0.0 or int(game.hurt * 10.0) % 2 == 0)
-        screen.sprite_turned(ship, 0, game.x, game.y, SCALE, 0.0, false)
+    if not game.over
+        draw_ship(screen, game, ship, time)
     end
     sparks.draw(screen)
-    screen.rect(0.0, 0.0, float(WIDTH), 40.0, rgba(0, 0, 0, 140))
-    screen.text(f"Score {commas(game.score)}", 16.0, 9.0, 22.0, rgb(240, 240, 255))
-    screen.text(f"Wave {game.wave}", 300.0, 9.0, 22.0, rgb(200, 210, 255))
-    screen.text(f"Lives {game.lives}", 440.0, 9.0, 22.0, rgb(255, 160, 160))
-    screen.text(f"Best {commas(game.best)}", 600.0, 9.0, 22.0, rgb(255, 220, 120))
+    # Darker edges, and a red flash when the ship is hit
+    for v in 0..6
+        var shade = rgba(0, 0, 0, 60 - v * 10)
+        var at = float(v) * 8.0
+        screen.rect(at, 45.0, 8.0, float(HEIGHT) - 45.0, shade)
+        screen.rect(float(WIDTH) - at - 8.0, 45.0, 8.0, float(HEIGHT) - 45.0, shade)
+        screen.rect(0.0, float(HEIGHT) - at - 8.0, float(WIDTH), 8.0, shade)
+    end
+    if game.hurt > 1.1
+        screen.rect(0.0, 0.0, float(WIDTH), float(HEIGHT), rgba(255, 50, 70, int((game.hurt - 1.1) / 0.4 * 80.0)))
+    end
+    # Where the mouse aims
+    if not game.over and cursor_y > 44.0
+        var aim = rgba(255, 230, 160, 200)
+        ring(screen, cursor_x, cursor_y, 9.0, 1.5, aim)
+        screen.rect(cursor_x - 15.0, cursor_y - 0.75, 7.0, 1.5, aim)
+        screen.rect(cursor_x + 8.0, cursor_y - 0.75, 7.0, 1.5, aim)
+        screen.rect(cursor_x - 0.75, cursor_y - 15.0, 1.5, 7.0, aim)
+        screen.rect(cursor_x - 0.75, cursor_y + 8.0, 1.5, 7.0, aim)
+    end
+    draw_hud(screen, game, ship)
+    # Between waves, the next one's number
+    if not game.over and len(game.drones) == 0
+        var show = min(1.0, game.wave_timer * 2.0)
+        centered(screen, f"WAVE {game.wave + 1}", 250.0, 56.0, rgba(220, 230, 255, int(255.0 * show)))
+        centered(screen, "Get ready", 320.0, 20.0, rgba(160, 175, 230, int(255.0 * show)))
+    end
     if game.over
-        screen.rect(200.0, 220.0, 400.0, 150.0, rgba(0, 0, 0, 200))
-        screen.text("Ship lost", 330.0, 240.0, 36.0, rgb(255, 160, 160))
+        screen.rect(0.0, 0.0, float(WIDTH), float(HEIGHT), rgba(4, 4, 12, 150))
+        screen.rect(210.0, 200.0, 380.0, 190.0, rgba(10, 12, 28, 235))
+        screen.rect(210.0, 200.0, 380.0, 3.0, rgb(255, 110, 140))
+        centered(screen, "SHIP LOST", 222.0, 40.0, rgb(255, 150, 170))
         var per_wave = 0.0
         if game.wave > 0
             per_wave = float(game.score) / float(game.wave)
         end
-        screen.text(f"{commas(game.score)} points, {fixed(per_wave, 1)} a wave", 260.0, 290.0, 22.0, rgb(240, 240, 255))
-        screen.text("Space to play again", 300.0, 330.0, 20.0, rgb(200, 210, 230))
+        centered(screen, f"{commas(game.score)} points, {fixed(per_wave, 1)} a wave", 285.0, 22.0, rgb(240, 240, 255))
+        if game.score >= game.best and game.score > 0
+            centered(screen, "New best!", 318.0, 20.0, rgb(255, 215, 120))
+        end
+        centered(screen, "Space to play again", 350.0, 18.0, rgba(200, 210, 240, int(160.0 + 90.0 * sin(time * 4.0))))
     end
     screen.show()
 end
@@ -292,24 +457,31 @@ func main()
     var blue = rgb(90, 170, 255)
     var dark = rgb(30, 40, 80)
     var ship = sheet(screen.image_from_text([
-        "...00...",
-        "...00...",
-        "..0110..",
-        ".011110.",
-        "00111100",
-        "02222220",
-        "0.2..2.0",
-        "........"
-    ], [white, blue, dark]), 8, 8)
-    # Three kinds of drone, two frames each: eyes open, then shut
+        ".....0.....",
+        "....010....",
+        "....141....",
+        "...14441...",
+        "...12421...",
+        "..1122211..",
+        ".511222115.",
+        "51122222115",
+        "31222322213",
+        "33.22.22.33",
+        "3...3.3...3",
+        "..........."
+    ], [white, rgb(150, 200, 255), blue, dark, rgb(120, 240, 255), rgb(255, 120, 90)]), 11, 12)
+    # Three kinds of drone, two frames each: eyes open, then shut. Each has a light, a middle and a dark shade
     var drone_sheet = sheet(screen.image_from_text([
-        "..0000....0000.....11......11....222222..222222.",
-        ".000000..000000..111111..111111.2222222222222222",
-        ".030030..033330.11311311113333112232232222333322",
-        ".000000..000000..111111..111111.2222222222222222",
-        "..0..0....0..0..1.1..1.11.1..1.122.22.2222.22.22",
-        ".0....0..0....0.1......11......1.2....2..2....2."
-    ], [rgb(140, 255, 140), rgb(255, 120, 200), rgb(255, 190, 70), rgb(20, 20, 30)]), 8, 6)
+        "..0....0....0....0......33........33.....66666666..66666666.",
+        "...0..0......0..0......3443......3443...67777777766777777776",
+        "..011110....011110....344443....344443..77997799777777777777",
+        ".01111110..01111110..34944943..34444443.779a779a777788778877",
+        "019a11a9100122112210.44a44a44..44555544.77777777777777777777",
+        ".22222222..22222222...555555....555555..87888888788788888878",
+        "..2.22.2....2.22.2...5.5..5.5..5.5..5.5.88.8..8.8888.8..8.88",
+        ".2......2..2......2.5..5..5..55..5..5..5.8......8..8......8."
+    ], [rgb(200, 255, 180), rgb(110, 230, 120), rgb(40, 120, 70), rgb(255, 200, 235), rgb(240, 100, 190), rgb(130, 40, 110),
+        rgb(255, 235, 160), rgb(255, 170, 60), rgb(160, 80, 30), rgb(255, 255, 255), rgb(20, 16, 30)]), 10, 8)
     var blink = animation([0, 0, 0, 1], 3.0, true)
     var sparks = new_particles()
     sparks.drag = 2.0
@@ -351,7 +523,7 @@ func main()
         else
             step(game, dt, mx, my, aim_x, aim_y, firing, sparks)
         end
-        draw(screen, game, ship, drone_sheet, blink, sparks, time)
+        draw(screen, game, ship, drone_sheet, blink, sparks, time, float(window.mouse_x()), float(window.mouse_y()))
         window.wait_frame(60)
     end
 end
