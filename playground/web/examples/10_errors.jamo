@@ -1,0 +1,14 @@
+# Jamo's mistakes are written to be read. Press Run to see one,
+# then click the line number in the output to jump to it.
+
+func average(numbers: [int]): float
+    var total = 0
+    for n in numbers
+        total += n
+    end
+    return total / len(numbers)
+end
+
+func main()
+    print(average([3, 4, 5]))
+end

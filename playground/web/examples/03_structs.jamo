@@ -1,0 +1,36 @@
+# Structs with methods: a tiny turn-based fight
+
+struct Fighter
+    name: string
+    health: int
+    attack: int
+end
+
+func Fighter.hit(other: Fighter)
+    other.health -= self.attack
+    print(f"{self.name} hits {other.name} for {self.attack}. {other.name} has {other.health} left.")
+end
+
+func Fighter.alive(): bool
+    return self.health > 0
+end
+
+func main()
+    var hero = Fighter{name: "Knight", health: 30, attack: 7}
+    var slime = Fighter{name: "Slime", health: 20, attack: 4}
+    var round = 1
+    while hero.alive() and slime.alive()
+        print(f"--- Round {round} ---")
+        hero.hit(slime)
+        if slime.alive()
+            slime.hit(hero)
+        end
+        round += 1
+    end
+    if hero.alive()
+        print(f"{hero.name} wins!")
+    else
+        print(f"{slime.name} wins!")
+    end
+    print(hero)
+end

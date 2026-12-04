@@ -1,0 +1,35 @@
+# Animation in the console: clear_screen wipes the output and sleep waits, so each frame
+# replaces the last one. This works in Windows' console with jamo.exe too.
+use "term.jamo"
+use "time.jamo"
+
+const WIDTH = 30
+const FRAMES = 60
+
+func main()
+    var x = 0
+    var speed = 1
+    for frame in 0..FRAMES
+        clear_screen()
+        var row = ""
+        for i in 0..WIDTH
+            if i == x
+                row += colored("O", "magenta")
+            else
+                row += "."
+            end
+        end
+        print(bold("Bouncing ball") + "   frame " + string(frame + 1) + " of " + string(FRAMES))
+        print("")
+        print(row)
+        print("")
+        print(progress_bar(frame + 1, FRAMES, WIDTH))
+        x += speed
+        if x == 0 or x == WIDTH - 1
+            speed = -speed
+        end
+        sleep_ms(50)
+    end
+    print("")
+    print(colored("Done!", "green"))
+end

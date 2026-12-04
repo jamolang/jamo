@@ -1,0 +1,33 @@
+# Libraries: json keeps a save file, term draws colors and tables, math rolls dice.
+# Run it a few times: scores.json stays in the Files tab, so the table grows each run.
+use "json.jamo"
+use "term.jamo"
+use "math.jamo"
+use "files.jamo"
+
+func main()
+    var save = parse_json(read_file_or("scores.json", "{\"runs\": []}"))
+    var runs = save.get("runs")
+
+    var roll = random_int(1, 6) + random_int(1, 6)
+    var run = json_object()
+    run.set("run", json_int(runs.size() + 1))
+    run.set("roll", json_int(roll))
+    runs.add(run)
+    write_file("scores.json", to_json_pretty(save))
+
+    var rows = [["Run", "Roll", ""]]
+    var best = 0
+    for i in 0..runs.size()
+        var r = runs.at(i).get("roll").as_int()
+        best = max_int(best, r)
+        rows.add([string(i + 1), string(r), progress_bar(r, 12, 12)])
+    end
+    print(table(rows))
+    print("")
+    if roll == best
+        print(colored("New best roll: " + string(roll) + "!", "green"))
+    else
+        print("You rolled " + colored(string(roll), "yellow") + ". The best is " + string(best) + ".")
+    end
+end

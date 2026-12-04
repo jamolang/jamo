@@ -1,0 +1,29 @@
+# Generics: one function or struct that works with any type
+
+struct Pair<A, B>
+    left: A
+    right: B
+end
+
+func Pair<A, B>.swap(): Pair<B, A>
+    return Pair<B, A>{left: self.right, right: self.left}
+end
+
+func largest<T>(items: [T], bigger: func(T, T): bool): T
+    var best = items[0]
+    for item in items
+        if bigger(item, best)
+            best = item
+        end
+    end
+    return best
+end
+
+func main()
+    var p = Pair<string, int>{left: "score", right: 99}
+    print(p)
+    print(p.swap())
+
+    print(largest([3, 17, 8], func(a: int, b: int): bool => a > b))
+    print(largest(["pear", "fig", "banana"], func(a: string, b: string): bool => len(a) > len(b)))
+end

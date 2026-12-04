@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jamo Playground</title>
+<meta name="description" content="Write and run Jamo in your browser. Nothing to install.">
+<meta property="og:title" content="Jamo Playground">
+<meta property="og:description" content="Write and run Jamo in your browser. Nothing to install.">
+<link rel="icon" href="{{LOGO}}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* The same calm black and white as jamolang.online, with jam red only where it helps */
+:root {
+  --back: #ffffff; --panel2: #f6f4f5; --text: #3b3640; --dim: #6e6873; --title: #0e0b10;
+  --line: #e9e5e8; --accent: #c21d50; --soft: rgba(194, 29, 80, .08);
+  --button: #0e0b10; --buttontext: #ffffff;
+  --code: #14101a; --codeline: rgba(255, 255, 255, .07); --codetext: #e6e0ea; --codedim: #8d8595; --codeaccent: #ff7aa0;
+  --sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --pad: 16px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --back: #0b090d; --panel2: #18151c; --text: #cdc6d2; --dim: #948c9b; --title: #f6f3f7;
+    --line: #231f28; --accent: #f2557f; --soft: rgba(242, 85, 127, .1);
+    --button: #f6f3f7; --buttontext: #0b090d; --code: #0f0d12;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--back); color: var(--text); font: 15px/1.6 var(--sans); -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; }
+a { color: var(--accent); text-underline-offset: 3px; }
+button { font: inherit; }
+
+/* Top bar */
+.top { border-bottom: 1px solid var(--line); }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 24px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--title); text-decoration: none; font-weight: 700; font-size: 18px; letter-spacing: -.01em; }
+.brand small { color: var(--dim); font-weight: 500; font-size: 15px; padding-left: 10px; border-left: 1px solid var(--line); }
+nav { display: flex; align-items: center; gap: 2px; }
+nav a { color: var(--dim); text-decoration: none; padding: 6px 12px; border-radius: 8px; font-weight: 500; font-size: 14.5px; }
+nav a:hover { color: var(--title); }
+
+/* Toolbar */
+.tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 24px; }
+.button { display: inline-flex; align-items: center; gap: 8px; background: var(--button); color: var(--buttontext); font-weight: 600; font-size: 14.5px;
+  padding: 8px 16px; border-radius: 9px; border: 1px solid var(--button); cursor: pointer; transition: opacity .15s; }
+.button:hover { opacity: .85; }
+.button:focus-visible, select:focus-visible, textarea:focus-visible, .ghost:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.button kbd { font: 500 11.5px var(--mono); opacity: .7; }
+.button svg { width: 14px; height: 14px; }
+.ghost { display: inline-flex; align-items: center; gap: 6px; background: transparent; color: var(--title); border: 1px solid var(--line); border-radius: 9px;
+  padding: 8px 14px; font-weight: 500; font-size: 14.5px; cursor: pointer; }
+.ghost:hover { background: var(--panel2); }
+.ghost[hidden], .button[hidden] { display: none; }
+select { font: 500 14.5px var(--sans); color: var(--title); background: var(--back); border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; cursor: pointer; }
+.status { color: var(--dim); font-size: 14px; margin-left: 8px; }
+.spacer { flex: 1; }
+
+/* The two windows */
+.work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; padding: 0 24px 16px; }
+.window { display: flex; flex-direction: column; min-height: 0; background: var(--code); border-radius: 12px; border: 1px solid rgba(255,255,255,.08); overflow: hidden;
+  color-scheme: dark; scrollbar-color: #3a3442 transparent; }
+.window ::-webkit-scrollbar-corner { background: transparent; }
+.titlebar { display: flex; align-items: center; gap: 7px; padding: 9px 14px; background: rgba(255,255,255,.03); border-bottom: 1px solid var(--codeline); color: var(--codedim); font: 12.5px var(--mono); }
+.titlebar i { width: 10px; height: 10px; border-radius: 50%; background: #48424f; }
+.titlebar span { margin-left: 8px; }
+.titlebar .check { margin-left: auto; }
+.titlebar .check.bad { color: var(--codeaccent); }
+.titlebar button { margin-left: auto; background: none; border: 0; color: var(--codedim); font: 12.5px var(--mono); cursor: pointer; padding: 0 2px; }
+.titlebar button:hover { color: var(--codetext); }
+
+/* Editor: a see-through textarea over a highlighted copy of the same text */
+.editor { position: relative; flex: 1; min-height: 0; display: flex; font: 14px/22px var(--mono); }
+.gutter { flex: none; padding: 14px 0; width: 52px; text-align: right; color: #5d5665; user-select: none; overflow: hidden; }
+.gutter div { padding-right: 14px; height: 22px; }
+.gutter div.bad { color: var(--codeaccent); }
+.code { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.code pre, .code textarea { margin: 0; padding: 14px 16px 14px 4px; font: inherit; white-space: pre; tab-size: 4; letter-spacing: 0; border: 0; }
+.code pre { position: absolute; inset: 0; color: var(--codetext); pointer-events: none; will-change: transform; }
+.code textarea { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; background: transparent; color: transparent; caret-color: #f6f3f7;
+  outline: none; overflow: auto; }
+.code textarea::selection { background: rgba(242, 85, 127, .3); color: transparent; }
+.k { color: #ff7aa0; } .s { color: #f5c97a; } .n { color: #b9a2ff; } .f { color: #86c9f2; } .t { color: #86e0ad; } .c { color: #6f6678; font-style: italic; }
+.squiggle { text-decoration: underline wavy #ff5d8a; text-decoration-skip-ink: none; text-underline-offset: 4px; }
+.squiggle.warning { text-decoration-color: #d9b35a; }
+.problem-line { background: rgba(255, 93, 138, .08); display: inline-block; min-width: 100%; }
+
+/* Output */
+.side { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.side .window:first-child { flex: 1; }
+.output { flex: 1; min-height: 0; margin: 0; padding: 14px 16px; overflow: auto; color: var(--codetext); font: 13.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.output .err { color: #ff8fb0; }
+.output .warn { color: #d9b35a; }
+.output .note { color: var(--codedim); font-style: italic; }
+.output .placeholder { color: var(--codedim); }
+.output button.at { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.output button.at:hover { color: #ffffff; }
+.input textarea { width: 100%; height: 96px; resize: vertical; background: transparent; color: var(--codetext); border: 0; outline: none; padding: 12px 16px; font: 13.5px/1.6 var(--mono); }
+.input textarea::placeholder { color: var(--codedim); }
+.input textarea[hidden], .files[hidden], .preview[hidden] { display: none; }
+.titlebar .tab { margin-left: 0; padding: 2px 8px; border-radius: 6px; }
+.titlebar .tab:first-of-type { margin-left: 8px; }
+.titlebar .tab.on { color: var(--codetext); background: rgba(255, 255, 255, .07); }
+.files { height: 96px; resize: vertical; overflow: auto; padding: 8px 16px; font: 13px/1.6 var(--mono); color: var(--codetext); }
+.files .empty { margin: 4px 0 8px; color: var(--codedim); font-family: var(--sans); font-size: 13.5px; }
+.files .file { display: flex; align-items: center; gap: 12px; padding: 2px 0; }
+.files .file .name { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--codetext); }
+.files .size { color: var(--codedim); }
+.files button { background: none; border: 0; padding: 0; font: inherit; color: var(--codedim); cursor: pointer; }
+.files button:hover { color: #ffffff; }
+.files .file-tools { display: flex; gap: 16px; padding-top: 6px; }
+.files .file-tools button { color: var(--codeaccent); }
+.files .preview { margin: 2px 0 8px; padding: 8px 12px; max-height: 160px; overflow: auto; background: rgba(255, 255, 255, .04); border-radius: 8px; white-space: pre-wrap; color: var(--codetext); }
+
+.note-bar { padding: 0 24px 14px; color: var(--dim); font-size: 13.5px; }
+
+@media (max-width: 900px) {
+  body { height: auto; }
+  .work { grid-template-columns: 1fr; }
+  .editor { height: 60vh; flex: none; }
+  .side .window:first-child { min-height: 300px; }
+  nav a.hide-small, .brand small { display: none; }
+  .bar, .tools, .work, .note-bar { padding-left: 16px; padding-right: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="top"><div class="bar">
+  <a class="brand" href="https://jamolang.online/"><img src="{{LOGO}}" alt="" width="28" height="28"><span>Jamo</span><small>Playground</small></a>
+  <nav><a href="https://jamolang.online/guide" class="hide-small">Guide</a><a href="https://jamolang.online/libraries/" class="hide-small">Libraries</a><a href="https://jamolang.online/download">Download</a><a href="https://github.com/jamolang/jamo">GitHub</a></nav>
+</div></header>
+
+<div class="tools">
+  <button class="button" id="run" title="Run (Ctrl+Enter)"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 2.5v11l9-5.5z"/></svg>Run <kbd>Ctrl+Enter</kbd></button>
+  <button class="ghost" id="stop" hidden>Stop</button>
+  <select id="examples" aria-label="Examples"><option value="">Examples...</option></select>
+  <button class="ghost" id="share">Share</button>
+  <span class="status" id="status" role="status"></span>
+  <span class="spacer"></span>
+</div>
+
+<main class="work">
+  <section class="window" aria-label="Editor">
+    <div class="titlebar"><i></i><i></i><i></i><span>main.jamo</span><span class="check" id="check"></span></div>
+    <div class="editor">
+      <div class="gutter" id="gutter" aria-hidden="true"></div>
+      <div class="code">
+        <pre id="highlight" aria-hidden="true"></pre>
+        <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Jamo code"></textarea>
+      </div>
+    </div>
+  </section>
+  <div class="side">
+    <section class="window" aria-label="Output">
+      <div class="titlebar"><i></i><i></i><i></i><span>Output</span><button id="clear">Clear</button></div>
+      <pre class="output" id="output" aria-live="polite"><span class="placeholder">Press Run to see what your program prints.</span></pre>
+    </section>
+    <section class="window input" aria-label="Input and files">
+      <div class="titlebar" role="tablist"><i></i><i></i><i></i><button class="tab on" id="tab-input" role="tab" aria-selected="true">Input</button><button class="tab" id="tab-files" role="tab" aria-selected="false">Files</button></div>
+      <textarea id="stdin" spellcheck="false" placeholder="Lines here go to input(), one line each time it's called."></textarea>
+      <div class="files" id="files" hidden></div>
+    </section>
+  </div>
+</main>
+<p class="note-bar">Runs in your browser, with nothing to install. Console programs and the libraries text, math, list, dict, json, files, time, term and more all work here. Windows, sound, gamepads and the internet need <a href="https://jamolang.online/download">jamo.exe</a> on Windows.</p>
+
+<script id="engine">{{ENGINE}}</script>
+<script id="worker-code" type="text/plain">{{WORKER}}</script>
+<script>const EXAMPLES = {{EXAMPLES}};</script>
+<script>{{PAGE}}</script>
+</body>
+</html>

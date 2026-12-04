@@ -1,0 +1,18 @@
+# Welcome to the Jamo playground!
+# Press Run (or Ctrl+Enter) to see what this prints.
+
+func main()
+    var name = "Jamo"
+    var year = 2026
+    print(f"Hello from {name}!")
+    print(f"{name} turns code into real Windows programs, and here it runs in your browser.")
+
+    var scores = [12, 40, 7, 33]
+    var total = 0
+    for score in scores
+        total += score
+    end
+    print(f"Total score: {total}, best of {len(scores)} rounds")
+    print(f"Average: {float(total) / float(len(scores))}")
+    print(f"Next year is {year + 1}")
+end

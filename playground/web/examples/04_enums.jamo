@@ -1,0 +1,41 @@
+# Enums whose members carry values, and match pulling them out
+
+enum Shape
+    CIRCLE(radius: float)
+    RECT(w: float, h: float)
+    TRIANGLE(base: float, height: float)
+end
+
+func Shape.area(): float
+    match self
+        case Shape.CIRCLE(r)
+            return 3.14159 * r * r
+        case Shape.RECT(w, h)
+            return w * h
+        case Shape.TRIANGLE(b, h)
+            return b * h / 2.0
+    end
+end
+
+enum Mood
+    CALM
+    HAPPY
+    ANGRY
+end
+
+func main()
+    var shapes = [Shape.CIRCLE(2.0), Shape.RECT(3.0, 4.0), Shape.TRIANGLE(6.0, 2.5)]
+    for shape in shapes
+        print(f"{shape} has an area of {shape.area()}")
+    end
+
+    var mood = Mood.HAPPY
+    match mood
+        case Mood.CALM
+            print("All quiet.")
+        case Mood.HAPPY
+            print("Time to dance!")
+        else
+            print("Run!")
+    end
+end

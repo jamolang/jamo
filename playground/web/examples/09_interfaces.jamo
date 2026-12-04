@@ -1,0 +1,43 @@
+# Interfaces: any struct with the right methods fits, with nothing to declare
+
+interface Animal
+    func speak(): string
+    func legs(): int
+end
+
+struct Dog
+    name: string
+end
+
+func Dog.speak(): string
+    return f"{self.name} says woof"
+end
+
+func Dog.legs(): int
+    return 4
+end
+
+struct Bird
+    song: string
+end
+
+func Bird.speak(): string
+    return f"A bird sings {self.song}"
+end
+
+func Bird.legs(): int
+    return 2
+end
+
+func main()
+    var zoo: [Animal] = []
+    zoo.add(Dog{name: "Rex"})
+    zoo.add(Bird{song: "tweet tweet"})
+    zoo.add(Dog{name: "Biscuit"})
+    var legs = 0
+    for animal in zoo
+        print(animal.speak())
+        legs += animal.legs()
+    end
+    print(f"{legs} legs in the zoo")
+end

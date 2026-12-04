@@ -1,0 +1,27 @@
+# Functions are values: pass them around, store them, and write them in place
+
+func apply_all(items: [int], change: func(int): int): [int]
+    var out: [int] = []
+    for item in items
+        out.add(change(item))
+    end
+    return out
+end
+
+func make_adder(amount: int): func(int): int
+    return func(x: int): int => x + amount
+end
+
+func main()
+    var numbers = [1, 2, 3, 4, 5]
+    print(apply_all(numbers, func(x: int): int => x * x))
+
+    var add_ten = make_adder(10)
+    print(apply_all(numbers, add_ten))
+
+    func shout(text: string): string => text + "!"
+    print(shout("Functions inside functions"))
+
+    var steps: [func(int): int] = [make_adder(1), make_adder(100)]
+    print(steps[1](5))
+end

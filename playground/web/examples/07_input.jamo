@@ -1,0 +1,23 @@
+# Reading input, and catching mistakes with try
+# Type lines in the Input box (one per line), then press Run.
+
+func main()
+    var name = input()
+    if name == ""
+        name = "stranger"
+    end
+    print(f"Hi, {name}! Let's add up some numbers.")
+
+    var total = 0
+    var line = input()
+    while line != ""
+        try
+            total += int(line)
+            print(f"  + {line}")
+        catch problem
+            print(f"  skipped: {problem}")
+        end
+        line = input()
+    end
+    print(f"Total: {total}")
+end
