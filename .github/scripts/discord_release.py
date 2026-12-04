@@ -29,7 +29,7 @@ def message(tag, url, body):
         "embeds": [{
             "title": f"Jamo {version} is out!",
             "url": url,
-            "description": f"{notes}\n\n**Download:** {SITE}/download.html\n**All the changes:** {url}",
+            "description": f"{notes}\n\n**Download:** {SITE}/download\n**All the changes:** {url}",
             "color": 0xF2557F,
             "thumbnail": {"url": LOGO},
         }],
