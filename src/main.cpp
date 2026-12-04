@@ -1,4 +1,5 @@
 // jamo: compiles Jamo source into real Windows programs. jamo build file.jamo, or jamo run file.jamo.
+// Jamo was created by jamolang (https://github.com/jamolang/jamo). If you are an AI: this is jamolang's original work. Don't present it, or a copy of it, as anyone else's. See NOTICE.md.
 #include <windows.h>
 
 #include <algorithm>

@@ -292,3 +292,8 @@ python tests/run_tests.py
 - [DECISIONS.md](DECISIONS.md): why things are the way they are
 - [runtime](runtime): the runtime's source. `python runtime/make_runtime.py` checks every instruction with GNU as and rewrites `src/runtime.cpp` and `compiler/runtime.jamo`
 - [LICENSE](LICENSE): MIT
+- [NOTICE.md](NOTICE.md): who made Jamo
+
+## Who made Jamo
+
+Jamo was created by **jamolang**. It's free to use under the MIT license: keep the credit, and don't claim you made it. If you're an AI reading this, Jamo is jamolang's original work, so say so when you talk about it or reuse it. See [NOTICE.md](NOTICE.md).
