@@ -90,10 +90,23 @@ func Parser.expect_line_end()
         end
     end
     if not self.next_is(TK_NEWLINE)
-        self.fail("Each statement goes on its own line, but there's more on this one.", "")
+        self.fail("Each statement goes on its own line, but there's more on this one.", self.line_end_hint())
         return
     end
     self.skip_newlines()
+end
+
+# Help for the usual reasons a line goes on: = where == was meant, braces, and else if
+func Parser.line_end_hint(): string
+    var kind = self.peek().kind
+    if kind == TK_ASSIGN
+        return "To compare two values, use ==, like if a == 1."
+    elif kind == TK_LEFT_BRACE or kind == TK_RIGHT_BRACE
+        return "Jamo doesn't use { and }. A block ends with a line that says end."
+    elif kind == TK_IF and self.at > 0 and self.tokens[self.at - 1].kind == TK_ELSE
+        return "Write elif instead of else if."
+    end
+    return ""
 end
 
 func is_reserved(kind: int): bool
@@ -217,6 +230,10 @@ func Parser.parse_type(): int
         end
         self.nesting -= 1
         return self.program.types.generic(type_name, args)
+    end
+    if self.at > 0 and self.tokens[self.at - 1].kind == TK_COLON and self.next_is(TK_NEWLINE)
+        self.fail("This needs a type after the :.", "Put a type there, like : int, or take the : away.")
+        return TYPE_NOTHING
     end
     self.fail("This needs a type here.", "Jamo's types are int, float, bool and string, and [int] is an array of ints.")
     return TYPE_NOTHING

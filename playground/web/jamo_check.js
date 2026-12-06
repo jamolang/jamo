@@ -88,6 +88,40 @@
     return best;
   }
   const didYouMean = (close, otherwise) => (close === "" ? otherwise : "Did you mean " + close + "?");
+
+  // Functions built into the language, for "Did you mean" when a call has a typo
+  const BUILTIN_FUNCTION_NAMES = ["print", "len", "int", "float", "string", "input", "args", "read_file", "write_file", "exists", "fail"];
+  // What a name from another language is called in Jamo
+  const OTHER_LANGUAGE_NAMES = {
+    length: "len", size: "len", count: "len", strlen: "len", println: "print", printf: "print", echo: "print", puts: "print",
+    str: "string", to_string: "string", tostring: "string", parse_int: "int", parseint: "int", atoi: "int", parse_float: "float",
+    readline: "input", read_line: "input", raw_input: "input",
+  };
+  const otherLanguageName = (name) => (Object.prototype.hasOwnProperty.call(OTHER_LANGUAGE_NAMES, name) ? OTHER_LANGUAGE_NAMES[name] : "");
+  // The built-in library that makes a function, like math.jamo for sqrt; the plain libraries win, like libraries/embed.py
+  const FIRST_CHOICE = ["math.jamo", "text.jamo", "list.jamo", "dict.jamo", "files.jamo", "time.jamo"];
+  let libraryFunctions = null;
+  function libraryWithFunction(name) {
+    if (!libraryFunctions) {
+      libraryFunctions = new Map();
+      const libraries = J.LIBRARIES || {};
+      const names = Object.keys(libraries).sort((a, b) => (FIRST_CHOICE.includes(a) === FIRST_CHOICE.includes(b) ? byBytes(a, b) : FIRST_CHOICE.includes(a) ? -1 : 1));
+      for (const library of names) {
+        for (const match of libraries[library].matchAll(/^(?:extern "[^"]*" )?func ([a-z_][a-z0-9_]*)\s*[(<]/gm)) {
+          if (!libraryFunctions.has(match[1])) libraryFunctions.set(match[1], library);
+        }
+      }
+    }
+    return libraryFunctions.get(name) || "";
+  }
+  // How to turn one plain type into another, for a value of the wrong type
+  function convertHint(ty, wanted, got) {
+    if (wanted === ty.FLOAT && got === ty.INT) return "Use float(x), or write a whole number with .0, like 5.0.";
+    if (wanted === ty.INT && got === ty.FLOAT) return "Use int(x) to drop the part after the point.";
+    if (wanted === ty.STRING && (got === ty.INT || got === ty.FLOAT)) return "Use string(x) to turn it into text.";
+    if ((wanted === ty.INT || wanted === ty.FLOAT) && got === ty.STRING) return "To read a number from text, use int(x) or float(x).";
+    return "";
+  }
   const countWords = (n) => (n === 1 ? "1 input" : n + " inputs");
   const typeWords = (n) => (n === 1 ? "1 type" : n + " types");
   const valueWords = (n, one, many) => n + (n === 1 ? one : many);
@@ -528,7 +562,7 @@
           t = this.ty.UNKNOWN;
         }
         if (s.declared) {
-          if (t !== this.ty.UNKNOWN && t !== s.declaredType) this.addAt(s.value, s.name + " is declared as " + this.withArticle(s.declaredType) + ", but this value is " + this.withArticle(t) + ".", "");
+          if (t !== this.ty.UNKNOWN && t !== s.declaredType) this.addAt(s.value, s.name + " is declared as " + this.withArticle(s.declaredType) + ", but this value is " + this.withArticle(t) + ".", convertHint(this.ty, s.declaredType, t));
           t = s.declaredType;
         }
         if (this.globalOrder.get(s.name) !== i) return;
@@ -724,7 +758,7 @@
         t = this.ty.UNKNOWN;
       }
       if (s.declared) {
-        if (t !== this.ty.UNKNOWN && t !== s.declaredType) this.addAt(s.value, s.name + " is declared as " + this.withArticle(s.declaredType) + ", but this value is " + this.withArticle(t) + ".", "");
+        if (t !== this.ty.UNKNOWN && t !== s.declaredType) this.addAt(s.value, s.name + " is declared as " + this.withArticle(s.declaredType) + ", but this value is " + this.withArticle(t) + ".", convertHint(this.ty, s.declaredType, t));
         t = s.declaredType;
       }
       const v = { name: s.name, type: t, js: this.jsName(s.name), readOnly: false, used: false, warn: true, spot: s.nameSpot, capture: -1 };
@@ -921,7 +955,7 @@
       }
       if (s.op === "/" && this.isLiteralZero(s.value)) this.addAt(s.value, "This divides by zero, which has no answer.", "");
       if (t === this.ty.NOTHING) this.addAt(s.value, "This doesn't give back a value, so it can't go in a variable.", "");
-      else if (t !== this.ty.UNKNOWN && found.type !== this.ty.UNKNOWN && t !== found.type) this.addAt(s.value, s.name + " holds " + this.withArticle(found.type) + ", but this value is " + this.withArticle(t) + ".", "");
+      else if (t !== this.ty.UNKNOWN && found.type !== this.ty.UNKNOWN && t !== found.type) this.addAt(s.value, s.name + " holds " + this.withArticle(found.type) + ", but this value is " + this.withArticle(t) + ".", convertHint(this.ty, found.type, t));
     }
     checkAssignToTarget(s) {
       const wanted = this.checkExpression(s.target);
@@ -935,7 +969,7 @@
       }
       if (s.op === "/" && this.isLiteralZero(s.value)) this.addAt(s.value, "This divides by zero, which has no answer.", "");
       if (t === this.ty.NOTHING) this.addAt(s.value, "This doesn't give back a value, so it can't be stored.", "");
-      else if (t !== this.ty.UNKNOWN && wanted !== this.ty.UNKNOWN && t !== wanted) this.addAt(s.value, "This holds " + this.withArticle(wanted) + ", but this value is " + this.withArticle(t) + ".", "");
+      else if (t !== this.ty.UNKNOWN && wanted !== this.ty.UNKNOWN && t !== wanted) this.addAt(s.value, "This holds " + this.withArticle(wanted) + ", but this value is " + this.withArticle(t) + ".", convertHint(this.ty, wanted, t));
     }
     checkCondition(e, word) {
       const t = this.checkExpression(e);
@@ -952,7 +986,7 @@
       const t = this.checkWanting(s.value, wanted);
       if (wanted === this.ty.NOTHING) this.addAt(s.value, this.current.name + " doesn't return a value.", "Add a return type to it, like func " + this.current.name + "(): int");
       else if (t === this.ty.NOTHING) this.addAt(s.value, "This doesn't give back a value, so it can't be returned.", "");
-      else if (t !== this.ty.UNKNOWN && t !== wanted) this.addAt(s.value, this.current.name + " returns " + this.withArticle(wanted) + ", but this value is " + this.withArticle(t) + ".", "");
+      else if (t !== this.ty.UNKNOWN && t !== wanted) this.addAt(s.value, this.current.name + " returns " + this.withArticle(wanted) + ", but this value is " + this.withArticle(t) + ".", convertHint(this.ty, wanted, t));
     }
     isLiteralZero(e) {
       if (e.k === "neg") return this.isLiteralZero(e.left);
@@ -1178,8 +1212,13 @@
       this.add(spot.line, spot.column, spot.length, spot.file, "nothing has this name: " + name, didYouMean(closest(name, options), fallback));
     }
     reportUnknownFunction(e) {
-      const options = [...this.functions.keys()].filter((n) => !n.includes("<")).concat([...this.genericFunctions.keys()]).sort(byBytes);
-      this.addAt(e, "There's no function called " + e.name + ".", didYouMean(closest(e.name, options), ""));
+      const options = [...this.functions.keys()].filter((n) => !n.includes("<")).concat([...this.genericFunctions.keys()], BUILTIN_FUNCTION_NAMES).sort(byBytes);
+      const library = libraryWithFunction(e.name);
+      if (library !== "") {
+        this.addAt(e, "There's no function called " + e.name + ".", e.name + " is in " + library + '. Add use "' + library + '" at the top of the file.');
+        return;
+      }
+      this.addAt(e, "There's no function called " + e.name + ".", didYouMean(closest(e.name, options) || otherLanguageName(e.name), ""));
     }
     checkEnumValue(e, decl) {
       const t = decl.type;
@@ -1486,7 +1525,8 @@
       this.noteCall(named.name);
       e.fn = named;
       if (given.length !== named.inputs.length) {
-        this.addAt(e, named.name + " takes " + countWords(named.inputs.length) + ", but this gives it " + given.length + ".", "");
+        const shown = named.inputs.map((input, i) => input.name + ": " + sig.inputs[i].name).join(", ");
+        this.addAt(e, named.name + " takes " + countWords(named.inputs.length) + ", but this gives it " + given.length + ".", "It's made as " + named.name + "(" + shown + ").");
         return sig.ret;
       }
       this.checkInputs(e, named.inputs.map((input, i) => ({ name: input.name, type: sig.inputs[i] })), given);

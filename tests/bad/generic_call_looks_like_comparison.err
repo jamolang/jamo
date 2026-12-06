@@ -5,3 +5,4 @@ A < with a > and ( after it reads as types, like first<int>(...). To compare, ta
 generic_call_looks_like_comparison.jamo line 8: both takes 2 inputs, but this gives it 1.
         print(both(x < y, y > (x)))
               ^^^^^^^^^^^^^^^^^^^^
+It's made as both(a: bool, b: bool).

@@ -373,8 +373,16 @@
         const before = this.tokens[this.at - 1];
         if (before.kind === T.GT && this.peek().line > before.line) return;
       }
-      if (!this.is(T.NEWLINE)) this.fail("Each statement goes on its own line, but there's more on this one.", "");
+      if (!this.is(T.NEWLINE)) this.fail("Each statement goes on its own line, but there's more on this one.", this.lineEndHint());
       this.skipNewlines();
+    }
+    // Help for the usual reasons a line goes on: = where == was meant, braces, and else if
+    lineEndHint() {
+      const kind = this.peek().kind;
+      if (kind === T.ASSIGN) return "To compare two values, use ==, like if a == 1.";
+      if (kind === T.LBRACE || kind === T.RBRACE) return "Jamo doesn't use { and }. A block ends with a line that says end.";
+      if (kind === T.IF && this.at > 0 && this.tokens[this.at - 1].kind === T.ELSE) return "Write elif instead of else if.";
+      return "";
     }
     expectName(what) {
       const t = this.peek();
@@ -435,6 +443,7 @@
         this.nesting--;
         return { k: "named", name: name.text, args };
       }
+      if (this.at > 0 && this.tokens[this.at - 1].kind === T.COLON && this.is(T.NEWLINE)) this.fail("This needs a type after the :.", "Put a type there, like : int, or take the : away.");
       this.fail("This needs a type here.", "Jamo's types are int, float, bool and string, and [int] is an array of ints.");
     }
     parseTypeArgs() {

@@ -130,9 +130,14 @@
   // --- Editing keys ---
 
   // Replaces the selection through the browser's own editing, so Ctrl+Z still works
+  // insertText slows down a lot with long text (over a second for 2000 characters), so long changes skip undo
+  const MOST_UNDOABLE = 500;
   function replaceSelection(text) {
     source.focus();
-    if (!document.execCommand("insertText", false, text)) source.setRangeText(text, source.selectionStart, source.selectionEnd, "end");
+    if (text.length > MOST_UNDOABLE || !document.execCommand("insertText", false, text)) {
+      source.setRangeText(text, source.selectionStart, source.selectionEnd, "end");
+      source.dispatchEvent(new Event("input"));
+    }
   }
   function lineStartOf(at) {
     return source.value.lastIndexOf("\n", at - 1) + 1;
@@ -761,9 +766,10 @@
   });
 
   function loadText(code, input) {
+    // Set straight in: the browser's insertText takes seconds for a long example (13 s for Star Guard),
+    // freezing the page, so loading a whole example isn't something Ctrl+Z can undo
     source.focus();
-    source.setSelectionRange(0, source.value.length);
-    replaceSelection(code);
+    source.value = code;
     source.setSelectionRange(0, 0);
     source.scrollTop = 0;
     stdin.value = input || "";

@@ -1,4 +1,5 @@
 #include "checker.hpp"
+#include "libraries.hpp"
 
 #include <algorithm>
 #include <deque>
@@ -191,7 +192,7 @@ public:
             }
             if (stmt.has_type) {
                 if (type != Type::Unknown && type != stmt.declared_type) {
-                    errors.add(stmt.value->spot, stmt.name + " is declared as " + with_article(stmt.declared_type) + ", but this value is " + with_article(type) + ".");
+                    errors.add(stmt.value->spot, stmt.name + " is declared as " + with_article(stmt.declared_type) + ", but this value is " + with_article(type) + ".", convert_hint(stmt.declared_type, type));
                 }
                 type = stmt.declared_type;
             }
@@ -1172,7 +1173,7 @@ private:
         }
         if (stmt.has_type) {
             if (type != Type::Unknown && type != stmt.declared_type) {
-                errors.add(stmt.value->spot, stmt.name + " is declared as " + with_article(stmt.declared_type) + ", but this value is " + with_article(type) + ".");
+                errors.add(stmt.value->spot, stmt.name + " is declared as " + with_article(stmt.declared_type) + ", but this value is " + with_article(type) + ".", convert_hint(stmt.declared_type, type));
             }
             type = stmt.declared_type;
         }
@@ -1345,7 +1346,7 @@ private:
         if (type == Type::Nothing) {
             errors.add(stmt.value->spot, "This doesn't give back a value, so it can't go in a variable.");
         } else if (type != Type::Unknown && variable->type != Type::Unknown && type != variable->type) {
-            errors.add(stmt.value->spot, stmt.name + " holds " + with_article(variable->type) + ", but this value is " + with_article(type) + ".");
+            errors.add(stmt.value->spot, stmt.name + " holds " + with_article(variable->type) + ", but this value is " + with_article(type) + ".", convert_hint(variable->type, type));
         }
     }
 
@@ -1383,7 +1384,7 @@ private:
         if (type == Type::Nothing) {
             errors.add(stmt.value->spot, "This doesn't give back a value, so it can't be stored.");
         } else if (type != Type::Unknown && wanted != Type::Unknown && type != wanted) {
-            errors.add(stmt.value->spot, "This holds " + with_article(wanted) + ", but this value is " + with_article(type) + ".");
+            errors.add(stmt.value->spot, "This holds " + with_article(wanted) + ", but this value is " + with_article(type) + ".", convert_hint(wanted, type));
         }
     }
 
@@ -1406,7 +1407,7 @@ private:
         } else if (type == Type::Nothing) {
             errors.add(stmt.value->spot, "This doesn't give back a value, so it can't be returned.");
         } else if (type != Type::Unknown && type != wanted) {
-            errors.add(stmt.value->spot, current->name + " returns " + with_article(wanted) + ", but this value is " + with_article(type) + ".");
+            errors.add(stmt.value->spot, current->name + " returns " + with_article(wanted) + ", but this value is " + with_article(type) + ".", convert_hint(wanted, type));
         }
     }
 
@@ -2021,7 +2022,10 @@ private:
         check_private(function.name, expr.spot);
         note_call(function.name);
         if (given.size() != function.inputs.size()) {
-            errors.add(expr.spot, function.name + " takes " + count_words(function.inputs.size()) + ", but this gives it " + std::to_string(given.size()) + ".");
+            std::string shown;
+            for (const Input& input : function.inputs) shown += (shown.empty() ? "" : ", ") + input.name + ": " + type_name(input.type);
+            errors.add(expr.spot, function.name + " takes " + count_words(function.inputs.size()) + ", but this gives it " + std::to_string(given.size()) + ".",
+                       "It's made as " + without_file(function.name) + "(" + shown + ").");
             return function.return_type;
         }
         for (size_t i = 0; i < given.size(); i++) {
@@ -2345,6 +2349,15 @@ private:
 
     // --- use ... as ---
     // A name as the program wrote it: Enemy.hit for "Enemy (in enemies.jamo).hit"
+    // How to turn one plain type into another, for a value of the wrong type
+    static std::string convert_hint(Type wanted, Type got) {
+        if (wanted == Type::Float && got == Type::Int) return "Use float(x), or write a whole number with .0, like 5.0.";
+        if (wanted == Type::Int && got == Type::Float) return "Use int(x) to drop the part after the point.";
+        if (wanted == Type::String && (got == Type::Int || got == Type::Float)) return "Use string(x) to turn it into text.";
+        if ((wanted == Type::Int || wanted == Type::Float) && got == Type::String) return "To read a number from text, use int(x) or float(x).";
+        return "";
+    }
+
     static std::string without_file(std::string name) {
         size_t at = name.find(" (in ");
         while (at != std::string::npos) {
@@ -2416,10 +2429,35 @@ private:
             if (item.first.find('<') == std::string::npos) options.push_back(item.first);
         }
         for (const auto& item : generic_functions) options.push_back(item.first);
+        for (const char* name : {"print", "len", "int", "float", "string", "input", "args", "read_file", "write_file", "exists", "fail"}) {
+            options.push_back(name);
+        }
         std::sort(options.begin(), options.end());
-        const std::string through = alias_hint(expr.name, expr.spot.file);
-        const std::string close = through.empty() ? closest(expr.name, options) : through;
+        std::string close = alias_hint(expr.name, expr.spot.file);
+        if (close.empty()) {
+            const std::string library = library_with_function(expr.name);
+            if (!library.empty()) {
+                errors.add(expr.spot, "There's no function called " + expr.name + ".",
+                           expr.name + " is in " + library + ". Add use \"" + library + "\" at the top of the file.");
+                return;
+            }
+            close = closest(expr.name, options);
+        }
+        if (close.empty()) close = other_language_name(expr.name);
         errors.add(expr.spot, "There's no function called " + expr.name + ".", close.empty() ? "" : "Did you mean " + close + "?");
+    }
+
+    // What a name from another language is called in Jamo, like length for len, or ""
+    static std::string other_language_name(const std::string& name) {
+        static const std::map<std::string, std::string> names = {
+            {"length", "len"}, {"size", "len"}, {"count", "len"}, {"strlen", "len"},
+            {"println", "print"}, {"printf", "print"}, {"echo", "print"}, {"puts", "print"},
+            {"str", "string"}, {"to_string", "string"}, {"tostring", "string"},
+            {"parse_int", "int"}, {"parseint", "int"}, {"atoi", "int"}, {"parse_float", "float"},
+            {"readline", "input"}, {"read_line", "input"}, {"raw_input", "input"},
+        };
+        const auto found = names.find(name);
+        return found == names.end() ? "" : found->second;
     }
 
     static std::string closest(const std::string& name, const std::vector<std::string>& options) {

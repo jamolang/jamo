@@ -5,3 +5,6 @@
 
 // The library's source, or nullptr if there's no built-in library with that name
 const char* builtin_library(const std::string& name);
+
+// The built-in library that makes a top-level function with this name, like math.jamo for sqrt, or ""
+std::string library_with_function(const std::string& name);

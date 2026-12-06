@@ -35,7 +35,8 @@ CPP_JAMO = ROOT / "jamo_cpp.exe"
 JAMO = Path(os.environ["JAMO_COMPILER"]) if os.environ.get("JAMO_COMPILER") else ROOT / "jamo.exe"
 GPP_FOLDER = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft/WinGet/Packages/BrechtSanders.WinLibs.POSIX.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe/mingw64/bin"
 DEFENDER = Path(r"C:\Program Files\Windows Defender\MpCmdRun.exe")
-SOURCES = ["errors", "lexer", "parser", "checker", "codegen", "runtime"]
+# The checker needs libraries for its "sqrt is in math.jamo" hint
+SOURCES = ["errors", "lexer", "parser", "libraries", "checker", "codegen", "runtime"]
 RANDOM_PROGRAMS = 300
 RANDOM_FLOAT_PROGRAMS = 120
 RANDOM_TEXT_PROGRAMS = 40
@@ -98,7 +99,7 @@ def build_compiler():
 def test_units(work):
     env = dict(os.environ)
     env["PATH"] = str(GPP_FOLDER) + os.pathsep + env["PATH"]
-    for part, count in (("lexer", 2), ("parser", 3), ("checker", 4), ("codegen", 6)):
+    for part, count in (("lexer", 2), ("parser", 3), ("checker", 5), ("codegen", 7)):
         exe = work / f"test_{part}.exe"
         files = [str(UNIT / f"test_{part}.cpp")] + [str(ROOT / "src" / f"{name}.cpp") for name in SOURCES[:count]]
         built = subprocess.run(["g++", "-std=c++20", "-g", "-D_GLIBCXX_ASSERTIONS", *files, "-o", str(exe)], env=env, capture_output=True, text=True)

@@ -1,0 +1,4 @@
+hint_else_if.jamo line 5: Each statement goes on its own line, but there's more on this one.
+        else if a == 2
+             ^^
+Write elif instead of else if.

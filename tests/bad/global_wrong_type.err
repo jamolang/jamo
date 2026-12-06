@@ -1,3 +1,4 @@
 global_wrong_type.jamo line 1: a is declared as an int, but this value is a string.
     var a: int = "one"
                  ^^^^^
+To read a number from text, use int(x) or float(x).

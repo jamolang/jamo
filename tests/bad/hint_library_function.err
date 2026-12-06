@@ -1,0 +1,4 @@
+hint_library_function.jamo line 2: There's no function called sqrt.
+        print(sqrt(2.0))
+              ^^^^^^^^^
+sqrt is in math.jamo. Add use "math.jamo" at the top of the file.

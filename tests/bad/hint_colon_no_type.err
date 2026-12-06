@@ -1,0 +1,4 @@
+hint_colon_no_type.jamo line 1: This needs a type after the :.
+    func main():
+                ^
+Put a type there, like : int, or take the : away.

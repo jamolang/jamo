@@ -163,6 +163,20 @@ func did_you_mean(close: string, otherwise: string): string
     return "Did you mean " + close + "?"
 end
 
+# How to turn one plain type into another, for a value of the wrong type
+func convert_hint(wanted: int, got: int): string
+    if wanted == TYPE_FLOAT and got == TYPE_INT
+        return "Use float(x), or write a whole number with .0, like 5.0."
+    elif wanted == TYPE_INT and got == TYPE_FLOAT
+        return "Use int(x) to drop the part after the point."
+    elif wanted == TYPE_STRING and (got == TYPE_INT or got == TYPE_FLOAT)
+        return "Use string(x) to turn it into text."
+    elif (wanted == TYPE_INT or wanted == TYPE_FLOAT) and got == TYPE_STRING
+        return "To read a number from text, use int(x) or float(x)."
+    end
+    return ""
+end
+
 func count_words(count: int): string
     if count == 1
         return "1 input"
@@ -450,7 +464,7 @@ func Checker.check_setup(setup: Function)
         end
         if s.has_type
             if type != TYPE_UNKNOWN and type != s.declared_type
-                self.add_at(self.ex(s.value), s.name + " is declared as " + self.with_article(s.declared_type) + ", but this value is " + self.with_article(type) + ".", "")
+                self.add_at(self.ex(s.value), s.name + " is declared as " + self.with_article(s.declared_type) + ", but this value is " + self.with_article(type) + ".", convert_hint(s.declared_type, type))
             end
             type = s.declared_type
         end
@@ -1916,7 +1930,7 @@ func Checker.check_var(s: Stmt)
     end
     if s.has_type
         if type != TYPE_UNKNOWN and type != s.declared_type
-            self.add_at(self.ex(s.value), s.name + " is declared as " + self.with_article(s.declared_type) + ", but this value is " + self.with_article(type) + ".", "")
+            self.add_at(self.ex(s.value), s.name + " is declared as " + self.with_article(s.declared_type) + ", but this value is " + self.with_article(type) + ".", convert_hint(s.declared_type, type))
         end
         type = s.declared_type
     end
@@ -2133,7 +2147,7 @@ func Checker.check_assign(s: Stmt)
     if type == TYPE_NOTHING
         self.add_at(value, "This doesn't give back a value, so it can't go in a variable.", "")
     elif type != TYPE_UNKNOWN and found.type != TYPE_UNKNOWN and type != found.type
-        self.add_at(value, s.name + " holds " + self.with_article(found.type) + ", but this value is " + self.with_article(type) + ".", "")
+        self.add_at(value, s.name + " holds " + self.with_article(found.type) + ", but this value is " + self.with_article(type) + ".", convert_hint(found.type, type))
     end
 end
 
@@ -2182,7 +2196,7 @@ func Checker.check_assign_to_target(s: Stmt)
     if type == TYPE_NOTHING
         self.add_at(value, "This doesn't give back a value, so it can't be stored.", "")
     elif type != TYPE_UNKNOWN and wanted != TYPE_UNKNOWN and type != wanted
-        self.add_at(value, "This holds " + self.with_article(wanted) + ", but this value is " + self.with_article(type) + ".", "")
+        self.add_at(value, "This holds " + self.with_article(wanted) + ", but this value is " + self.with_article(type) + ".", convert_hint(wanted, type))
     end
 end
 
@@ -2216,7 +2230,7 @@ func Checker.check_return(s: Stmt)
     elif type == TYPE_NOTHING
         self.add_at(value, "This doesn't give back a value, so it can't be returned.", "")
     elif type != TYPE_UNKNOWN and type != wanted
-        self.add_at(value, self.current.name + " returns " + self.with_article(wanted) + ", but this value is " + self.with_article(type) + ".", "")
+        self.add_at(value, self.current.name + " returns " + self.with_article(wanted) + ", but this value is " + self.with_article(type) + ".", convert_hint(wanted, type))
     end
 end
 
@@ -3027,7 +3041,11 @@ func Checker.check_call(place: int): int
     self.check_private(function.name, e.line, e.column, e.length, e.file)
     self.note_call(function.name)
     if len(given) != len(function.inputs)
-        self.add_at(e, function.name + " takes " + count_words(len(function.inputs)) + ", but this gives it " + string(len(given)) + ".", "")
+        var shown: [string] = []
+        for input in function.inputs
+            shown.add(input.name + ": " + self.type_name(input.type))
+        end
+        self.add_at(e, function.name + " takes " + count_words(len(function.inputs)) + ", but this gives it " + string(len(given)) + ".", "It's made as " + without_file(function.name) + "(" + join(shown, ", ") + ").")
         return function.return_type
     end
     for i in 0..len(given)
@@ -3773,10 +3791,69 @@ func Checker.report_unknown_function(e: Expr)
     for name in self.generic_functions.key_list()
         options.add(name)
     end
+    for name in builtin_function_names()
+        options.add(name)
+    end
     sort_strings(options)
     var close = self.alias_hint(e.name, e.file)
     if close == ""
+        var library = library_with_function(e.name)
+        if library != ""
+            self.add_at(e, "There's no function called " + e.name + ".", e.name + " is in " + library + ". Add use \"" + library + "\" at the top of the file.")
+            return
+        end
         close = closest(e.name, options)
     end
+    if close == ""
+        close = other_language_name(e.name)
+    end
     self.add_at(e, "There's no function called " + e.name + ".", did_you_mean(close, ""))
+end
+
+# Functions built into the language, for "Did you mean" when a call has a typo
+func builtin_function_names(): [string]
+    return ["print", "len", "int", "float", "string", "input", "args", "read_file", "write_file", "exists", "fail"]
+end
+
+# What a name from another language is called in Jamo, like length for len, or nothing
+func other_language_name(name: string): string
+    match name
+        case "length"
+            return "len"
+        case "size"
+            return "len"
+        case "count"
+            return "len"
+        case "strlen"
+            return "len"
+        case "println"
+            return "print"
+        case "printf"
+            return "print"
+        case "echo"
+            return "print"
+        case "puts"
+            return "print"
+        case "str"
+            return "string"
+        case "to_string"
+            return "string"
+        case "tostring"
+            return "string"
+        case "parse_int"
+            return "int"
+        case "parseint"
+            return "int"
+        case "atoi"
+            return "int"
+        case "parse_float"
+            return "float"
+        case "readline"
+            return "input"
+        case "read_line"
+            return "input"
+        case "raw_input"
+            return "input"
+    end
+    return ""
 end

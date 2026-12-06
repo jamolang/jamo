@@ -77,6 +77,7 @@ end
 main.jamo line 3: score holds an int, but this value is a string.
         score = "lots"
                 ^^^^^^
+To read a number from text, use int(x) or float(x).
 ```
 
 **Try it:** make a variable for your age, then add 1 to it and print it.

@@ -1,0 +1,4 @@
+hint_compare_with_equals.jamo line 3: Each statement goes on its own line, but there's more on this one.
+        if a = 1
+             ^
+To compare two values, use ==, like if a == 1.

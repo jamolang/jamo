@@ -1,0 +1,4 @@
+hint_braces.jamo line 1: Each statement goes on its own line, but there's more on this one.
+    func main() {
+                ^
+Jamo doesn't use { and }. A block ends with a line that says end.

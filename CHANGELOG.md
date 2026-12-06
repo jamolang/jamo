@@ -2,6 +2,23 @@
 
 What changed in each version of Jamo.
 
+## 0.10.0
+
+- **Clearer error messages.** More mistakes now come with a line that says how to fix them:
+  - `if a = 1` says to use `==` to compare.
+  - `{` and `}` say that a block ends with `end`.
+  - `else if` says to write `elif`.
+  - `func main():` says to add a type after the `:` or take it away.
+  - A typo of a built-in function, like `prnt`, asks "Did you mean print?".
+  - Names from other languages, like `length`, `str` and `println`, get the Jamo name.
+  - Calling `sqrt` without `use "math.jamo"` says which library has it.
+  - Giving a function the wrong number of inputs shows how it's made, like `add(a: int, b: int)`.
+  - A value of the wrong type says how to convert it, like `5.0` for a float or `string(x)` for text.
+
+  The playground gives the same messages.
+- **Neon Drift.** A new 3D example game. Fly down an endless neon tunnel, dash through walls, and build combos by flying close past them. Spend crystals on upgrades in the hangar. It runs as an `.exe` and in the playground.
+- **A games page.** [jamolang.online/games](https://jamolang.online/games) has the example games to play in your browser, and games people made and shared with the new "Share a game" form on GitHub.
+
 ## 0.9.0
 
 - **Jamo in your browser, with games.** [jamolang.online/playground](https://jamolang.online/playground) runs Jamo with nothing to install: an editor that marks mistakes as you type, examples, share links, and saved files. Windows, 2D and 3D drawing, sound and gamepads work there too, so `gfx`, `sprite`, `particles`, `ui`, `g3d`, `sound` and `gamepad` programs open their window right in the page. The Examples menu has Breakout, Snake, Sky Hopper, Star Guard, Beat Run and more. It's all of Jamo's checker and runner rewritten in JavaScript, and it gives the same output and errors as `jamo.exe` on 369 test programs. The code is in `playground/web`.

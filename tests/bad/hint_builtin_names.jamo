@@ -1,0 +1,4 @@
+func main()
+    print(length("hi"))
+    prnt("x")
+end

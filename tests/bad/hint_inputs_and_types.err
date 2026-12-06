@@ -1,0 +1,8 @@
+hint_inputs_and_types.jamo line 6: f is declared as a float, but this value is an int.
+        var f: float = 5
+                       ^
+Use float(x), or write a whole number with .0, like 5.0.
+hint_inputs_and_types.jamo line 7: add takes 2 inputs, but this gives it 1.
+        print(add(1))
+              ^^^^^^
+It's made as add(a: int, b: int).

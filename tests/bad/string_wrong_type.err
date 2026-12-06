@@ -1,3 +1,4 @@
 string_wrong_type.jamo line 2: word is declared as a string, but this value is an int.
         var word: string = 1
                            ^
+Use string(x) to turn it into text.

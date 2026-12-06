@@ -1,3 +1,4 @@
 float_into_int_variable.jamo line 3: x holds an int, but this value is a float.
         x = 1.5
             ^^^
+Use int(x) to drop the part after the point.

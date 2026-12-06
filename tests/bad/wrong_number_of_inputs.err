@@ -1,3 +1,4 @@
 wrong_number_of_inputs.jamo line 6: add takes 2 inputs, but this gives it 1.
         print(add(1))
               ^^^^^^
+It's made as add(a: int, b: int).

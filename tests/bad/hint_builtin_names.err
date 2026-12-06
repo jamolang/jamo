@@ -1,0 +1,8 @@
+hint_builtin_names.jamo line 2: There's no function called length.
+        print(length("hi"))
+              ^^^^^^^^^^^^
+Did you mean len?
+hint_builtin_names.jamo line 3: There's no function called prnt.
+        prnt("x")
+        ^^^^^^^^^
+Did you mean print?

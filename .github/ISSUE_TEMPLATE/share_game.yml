@@ -1,0 +1,33 @@
+name: Share a game
+description: Put a game you made in Jamo on jamolang.online/games
+title: "Game: "
+labels: ["shared game"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing! Make your game in the playground at https://jamolang.online/playground, press **Share** and paste the link below.
+        It shows up on https://jamolang.online/games once it's been checked.
+  - type: input
+    attributes:
+      label: Game name
+      placeholder: Space Dodge
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Playground link
+      description: The link from the playground's Share button. It starts with https://jamolang.online/playground#
+      placeholder: "https://jamolang.online/playground#code=..."
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What is it?
+      description: One or two sentences, and the keys to play.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Picture
+      description: Optional. Drag a screenshot here.

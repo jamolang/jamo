@@ -1,3 +1,4 @@
 struct_set_wrong_type.jamo line 7: This holds an int, but this value is a string.
         e.health = "a"
                    ^^^
+To read a number from text, use int(x) or float(x).

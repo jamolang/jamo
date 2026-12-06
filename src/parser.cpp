@@ -169,8 +169,17 @@ private:
     void expect_line_end() {
         // A line ending with > carries on to the next one, so after types like Box<T> the line ends where the next word starts on a new line
         if (!next_is(TokenKind::Newline) && at > 0 && tokens[at - 1].kind == TokenKind::Greater && peek().spot.line > tokens[at - 1].spot.line) return;
-        if (!next_is(TokenKind::Newline)) fail("Each statement goes on its own line, but there's more on this one.");
+        if (!next_is(TokenKind::Newline)) fail("Each statement goes on its own line, but there's more on this one.", line_end_hint());
         skip_newlines();
+    }
+
+    // Help for the usual reasons a line goes on: = where == was meant, braces, and else if
+    std::string line_end_hint() const {
+        const TokenKind kind = peek().kind;
+        if (kind == TokenKind::Assign) return "To compare two values, use ==, like if a == 1.";
+        if (kind == TokenKind::LeftBrace || kind == TokenKind::RightBrace) return "Jamo doesn't use { and }. A block ends with a line that says end.";
+        if (kind == TokenKind::If && at > 0 && tokens[at - 1].kind == TokenKind::Else) return "Write elif instead of else if.";
+        return "";
     }
 
     static bool is_reserved(TokenKind kind) {
@@ -255,6 +264,9 @@ private:
             std::vector<Type> args = parse_type_args();
             nesting--;
             return program.types.generic(type_name, args);
+        }
+        if (at > 0 && tokens[at - 1].kind == TokenKind::Colon && next_is(TokenKind::Newline)) {
+            fail("This needs a type after the :.", "Put a type there, like : int, or take the : away.");
         }
         fail("This needs a type here.", "Jamo's types are int, float, bool and string, and [int] is an array of ints.");
     }
