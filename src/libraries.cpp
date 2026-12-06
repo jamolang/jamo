@@ -4964,7 +4964,12 @@ end
 # --- Starting ---
 
 func start_net(): Net
-    var agent = net_lasting_wide("Jamo")
+    return start_net_named("Jamo")
+end
+
+# The same, but servers see this name as the program asking (its User-Agent)
+func start_net_named(name: string): Net
+    var agent = net_lasting_wide(name)
     var session = WinHttpOpen(agent, 4, 0, 0, 0)
     if session == 0
         fail("Windows couldn't start web requests.")
@@ -5018,7 +5023,12 @@ func Net.post(url: string, text: string): Response
 end
 
 func Net.request(verb: string, url: string, body: string): Response
-    var r = self.start(verb, url, body)
+    return self.request_with(verb, url, body, net_default_headers(verb))
+end
+
+# Any method, like GET, POST, PUT, PATCH or DELETE, with headers of your own, like "Content-Type: application/json"
+func Net.request_with(verb: string, url: string, body: string, headers: [string]): Response
+    var r = self.start_with(verb, url, body, headers)
     timeBeginPeriod(1)
     while not r.done()
         Sleep(1)
@@ -5132,8 +5142,50 @@ func Net.start_post(url: string, text: string): Request
 end
 
 func Net.start(verb: string, url: string, body: string): Request
+    return self.start_with(verb, url, body, net_default_headers(verb))
+end
+
+func net_default_headers(verb: string): [string]
+    if verb == "POST"
+        return ["Content-Type: text/plain; charset=utf-8"]
+    end
+    return []
+end
+
+# Joins headers the way HTTP sends them, after checking each is one line with a name and a colon
+func net_header_text(headers: [string]): string
+    var joined = ""
+    for header in headers
+        var colon = false
+        for i in 0..len(header)
+            if byte(header, i) == 13 or byte(header, i) == 10
+                fail("A header is one line, so it can't hold a line break.")
+            end
+            if byte(header, i) == 58 and i > 0
+                colon = true
+            end
+        end
+        if not colon
+            fail(f"A header looks like \"Name: value\", not \"{header}\".")
+        end
+        if joined != ""
+            joined = joined + "\r\n"
+        end
+        joined = joined + header
+    end
+    return joined
+end
+
+func Net.start_with(verb: string, url: string, body: string, headers: [string]): Request
     self.must_be_open()
     var address = net_address(url)
+    self.start_background()
+    var header_text = net_header_text(headers)
+    return self.start_at(verb, address, body, header_text)
+end
+
+# Starts the session for background requests the first time one is needed
+func Net.start_background()
     self.tidy()
     if self.background == 0
         self.background = WinHttpOpen(self.agent, 4, 0, 0, 268435456)
@@ -5143,10 +5195,10 @@ func Net.start(verb: string, url: string, body: string): Request
         WinHttpSetStatusCallback(self.background, callback(net_signal), 25103360, 0)
         self.set_timeout(self.seconds)
     end
-    var header_text = ""
-    if verb == "POST"
-        header_text = "Content-Type: text/plain; charset=utf-8"
-    end
+end
+
+# Sends a request. Its texts go in the block after the body, so they last as long as the request
+func Net.start_at(verb: string, address: NetAddress, body: string, header_text: string): Request
     var texts = 65600 + len(body) + 8 - len(body) % 2
     var block = LocalAlloc(64, texts + (len(address.host) + len(verb) + len(address.path) + len(header_text) + 4) * 2)
     if block == 0
@@ -5178,7 +5230,7 @@ func Net.start(verb: string, url: string, body: string): Request
     end
     net_time_limits(r.request, self.seconds)
     var headers_length = 0
-    if verb == "POST"
+    if header_text != ""
         headers_length = -1
     else
         headers = 0

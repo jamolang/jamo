@@ -1,0 +1,38 @@
+# Rainbow waves: a moving picture made of colored letters.
+# clear_screen wipes the output each frame, and sleep_ms waits, so it animates.
+use "term.jamo"
+use "time.jamo"
+use "math.jamo"
+
+const WIDTH = 56
+const HEIGHT = 18
+const FRAMES = 120
+
+func paint(text: string, color: int): string
+    return term_escape() + "[38;5;" + string(color) + "m" + text
+end
+
+func main()
+    var rainbow = [196, 202, 208, 214, 220, 226, 190, 154, 118, 82, 46, 47, 48, 49, 50, 51, 45, 39, 33, 27, 21, 57, 93, 129, 165, 201, 200, 199, 198, 197]
+    var shades = " .,:;ox%#@"
+    for frame in 0..FRAMES
+        var t = float(frame) * 0.15
+        var picture = ""
+        for row in 0..HEIGHT
+            for col in 0..WIDTH
+                var x = float(col) / 8.0
+                var y = float(row) / 4.0
+                # Three waves added together give the swirling shapes
+                var v = sin(x + t) + sin(y * 1.5 - t * 0.7) + sin((x + y) * 0.8 + t * 1.3)
+                var level = (v + 3.0) / 6.0
+                var shade = shades[clamp_int(int(level * 10.0), 0, 9)]
+                var hue = (int(level * 30.0) + frame) % len(rainbow)
+                picture += paint(shade, rainbow[hue])
+            end
+            picture += "\n"
+        end
+        clear_screen()
+        print(picture + term_escape() + "[0m" + bold("Rainbow waves") + "   frame " + string(frame + 1) + " of " + string(FRAMES))
+        sleep_ms(40)
+    end
+end

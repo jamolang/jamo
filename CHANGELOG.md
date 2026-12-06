@@ -2,6 +2,12 @@
 
 What changed in each version of Jamo.
 
+## 0.9.0
+
+- **Jamo in your browser, with games.** [jamolang.online/playground](https://jamolang.online/playground) runs Jamo with nothing to install: an editor that marks mistakes as you type, examples, share links, and saved files. Windows, 2D and 3D drawing, sound and gamepads work there too, so `gfx`, `sprite`, `particles`, `ui`, `g3d`, `sound` and `gamepad` programs open their window right in the page. The Examples menu has Breakout, Snake, Sky Hopper, Star Guard, Beat Run and more. It's all of Jamo's checker and runner rewritten in JavaScript, and it gives the same output and errors as `jamo.exe` on 369 test programs. The code is in `playground/web`.
+- **Run buttons in the guide.** Every whole program in the guide on jamolang.online that the playground can run has a Run button that opens it there.
+- **Headers and any method for web requests.** `net.request_with(method, url, body, headers)` sends PUT, PATCH, DELETE or anything else, with headers of your own like `"Content-Type: application/json"`; `start_with` does the same in the background. `start_net_named("My Game")` sets the User-Agent servers see. A header with a line break or no `:` is an error, so outside text can't add headers. Guide section 18.
+
 ## 0.8.0
 
 - **Faster divisibility checks.** `if n % 3 == 0` (and `!=`, in `if`, `elif` and `while`, for any whole-number divisor of 2 or more) now checks with one multiply and a compare instead of working out the remainder. The loop benchmark went from 0.066 s to 0.046 s, now faster than C at -O2.

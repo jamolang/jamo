@@ -4,7 +4,7 @@
 
 <p align="center"><b>A small, friendly programming language that turns your code into real Windows programs.</b></p>
 
-<p align="center"><a href="https://jamolang.online"><b>jamolang.online</b></a> &middot; <a href="https://jamolang.online/guide.html">Guide</a> &middot; <a href="https://jamolang.online/download.html">Download</a> &middot; <a href="https://jamolang.online/libraries/index.html">Libraries</a></p>
+<p align="center"><a href="https://jamolang.online"><b>jamolang.online</b></a> &middot; <a href="https://jamolang.online/playground">Try it in your browser</a> &middot; <a href="https://jamolang.online/guide.html">Guide</a> &middot; <a href="https://jamolang.online/download.html">Download</a> &middot; <a href="https://jamolang.online/libraries/index.html">Libraries</a></p>
 
 ---
 
@@ -18,6 +18,8 @@ Jamo is a programming language: a way to write instructions for a computer. You 
 - **Can make games.** Windows, 2D drawing, sound, buttons and sliders, 3D scenes and the internet are all built in.
 - **Cleans up after itself.** You never have to free memory by hand.
 - **Built from scratch.** No borrowed compiler or engine underneath. The Jamo compiler is even written in Jamo.
+
+> **Try it without installing anything:** the [playground](https://jamolang.online/playground) runs Jamo in your browser, games and all.
 
 > Jamo is young, and it only runs on Windows for now. See [what it can't do yet](#what-jamo-cant-do-yet).
 
@@ -251,7 +253,9 @@ The compiler is written in Jamo too. A second copy written in C++ lives in [src]
 
 ## Playground
 
-`playground/jamo_playground.pyw` is a small editor for trying Jamo without setting anything up: type code, press **Run** (or Ctrl+Enter) and see what it prints. It colors the code, marks the line of a mistake (click the error to jump there), lets you type answers when a program asks for input, opens every example from one menu, and stops a program that runs forever. It needs Python 3 and finds `jamo.exe` beside it or on the PATH.
+**In the browser:** [jamolang.online/playground](https://jamolang.online/playground) runs Jamo on any computer, with windows, drawing, 3D, sound and gamepads. Its code is in `playground/web`: the checker and runner rewritten in JavaScript, with everything packed into one `playground.html` that also works opened from disk.
+
+**On Windows:** `playground/jamo_playground.pyw` is a small editor for trying Jamo without setting anything up: type code, press **Run** (or Ctrl+Enter) and see what it prints. It colors the code, marks the line of a mistake (click the error to jump there), lets you type answers when a program asks for input, opens every example from one menu, and stops a program that runs forever. It needs Python 3 and finds `jamo.exe` beside it or on the PATH.
 
 ## VS Code
 

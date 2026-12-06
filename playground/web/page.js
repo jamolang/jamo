@@ -103,7 +103,7 @@
   function liveCheck() {
     let result;
     try {
-      result = JamoLang.compile(source.value, FILE, true);
+      result = JamoLang.compile(source.value, FILE, true, { windows: true });
     } catch (e) {
       problems = [];
       check.textContent = "";
@@ -353,6 +353,168 @@
     heldCode = "";
   }
 
+
+  // --- The program's window: a canvas the worker draws on, and keys, the mouse, sound and gamepads for it ---
+
+  const game = $("game"), stage = $("stage"), gameTitle = $("game-title");
+  let canvas = null;
+  let windowSize = [0, 0];
+  let audio = null, audioGain = null, audioNext = 0, audioVolume = 1;
+  let padsSent = "";
+  let padTimer = 0;
+
+  // Windows' key numbers, by the browser's names for the keys
+  const KEY_CODES = { Space: 32, Enter: 13, NumpadEnter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, Home: 36, End: 35, Insert: 45, PageUp: 33, PageDown: 34,
+    ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, ShiftLeft: 16, ShiftRight: 16, ControlLeft: 17, ControlRight: 17, AltLeft: 18, AltRight: 18,
+    Minus: 189, Equal: 187, BracketLeft: 219, BracketRight: 221, Backslash: 220, Semicolon: 186, Quote: 222, Comma: 188, Period: 190, Slash: 191, Backquote: 192 };
+  function keyCode(e) {
+    if (/^Key[A-Z]$/.test(e.code)) return e.code.charCodeAt(3);
+    if (/^Digit[0-9]$/.test(e.code)) return e.code.charCodeAt(5);
+    if (/^Numpad[0-9]$/.test(e.code)) return 96 + Number(e.code[6]);
+    if (/^F([1-9]|1[0-2])$/.test(e.code)) return 111 + Number(e.code.slice(1));
+    return KEY_CODES[e.code] || e.keyCode || 0;
+  }
+  function send(events) {
+    if (worker && canvas) worker.postMessage({ type: "events", events });
+  }
+  // A window message's mouse place: x in the low 16 bits and y in the high ones
+  function mousePlace(e) {
+    const box = canvas.getBoundingClientRect();
+    const x = Math.round(((e.clientX - box.left) * windowSize[0]) / Math.max(1, box.width));
+    const y = Math.round(((e.clientY - box.top) * windowSize[1]) / Math.max(1, box.height));
+    return ((x & 0xffff) | ((y & 0xffff) << 16)) >>> 0;
+  }
+  const BUTTON_DOWN = [513, 519, 516], BUTTON_UP = [514, 520, 517];
+  function newCanvas() {
+    stage.textContent = "";
+    canvas = document.createElement("canvas");
+    canvas.tabIndex = 0;
+    canvas.setAttribute("aria-label", "The program's window. Click it to use the keyboard and mouse there.");
+    stage.appendChild(canvas);
+    const c = canvas;
+    c.addEventListener("keydown", (e) => {
+      if (e.ctrlKey && e.key === "Enter") return;
+      e.preventDefault();
+      const events = [[256, keyCode(e), 1]];
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) events.push([258, e.key.charCodeAt(0), 1]);
+      send(events);
+    });
+    c.addEventListener("keyup", (e) => {
+      e.preventDefault();
+      send([[257, keyCode(e), 0]]);
+    });
+    c.addEventListener("pointermove", (e) => send([[512, 0, mousePlace(e)]]));
+    c.addEventListener("pointerdown", (e) => {
+      c.focus();
+      if (BUTTON_DOWN[e.button] === undefined) return;
+      c.setPointerCapture(e.pointerId);
+      send([[BUTTON_DOWN[e.button], 0, mousePlace(e)]]);
+    });
+    c.addEventListener("pointerup", (e) => {
+      if (BUTTON_UP[e.button] !== undefined) send([[BUTTON_UP[e.button], 0, mousePlace(e)]]);
+    });
+    c.addEventListener("contextmenu", (e) => e.preventDefault());
+    c.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      if (e.deltaY !== 0) send([[522, (((e.deltaY < 0 ? 120 : -120) & 0xffff) << 16) >>> 0, mousePlace(e)]]);
+    }, { passive: false });
+    c.addEventListener("focus", () => send([[7, 0, 0]]));
+    c.addEventListener("blur", () => send([[8, 0, 0]]));
+    return c.transferControlToOffscreen ? c.transferControlToOffscreen() : null;
+  }
+  function showWindow(title, width, height) {
+    windowSize = [width, height];
+    gameTitle.textContent = title || "Window";
+    game.hidden = false;
+    game.classList.remove("ended");
+    canvas.style.aspectRatio = width + " / " + height;
+    canvas.style.width = width + "px";
+    canvas.focus({ preventScroll: true });
+    pollPads();
+  }
+  function hideWindow() {
+    game.hidden = true;
+    game.classList.remove("ended");
+    cancelAnimationFrame(padTimer);
+    padsSent = "";
+  }
+  function startAudio() {
+    const Context = window.AudioContext || window.webkitAudioContext;
+    if (!Context) return;
+    if (!audio) {
+      audio = new Context({ sampleRate: 44100 });
+      audioGain = audio.createGain();
+      audioGain.connect(audio.destination);
+    }
+    if (audio.state === "suspended") audio.resume();
+    audioNext = 0;
+  }
+  function stopAudio() {
+    if (!audio) return;
+    audioGain.disconnect();
+    audioGain = audio.createGain();
+    audioGain.gain.value = audioVolume;
+    audioGain.connect(audio.destination);
+    audioNext = 0;
+  }
+  // One buffer of 16-bit stereo from the program, played right after the one before it
+  function playSamples(samples) {
+    if (!audio) return;
+    const frames = samples.length / 2;
+    const buffer = audio.createBuffer(2, frames, 44100);
+    const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
+    for (let i = 0; i < frames; i++) {
+      left[i] = samples[i * 2] / 32768;
+      right[i] = samples[i * 2 + 1] / 32768;
+    }
+    const player = audio.createBufferSource();
+    player.buffer = buffer;
+    player.connect(audioGain);
+    audioNext = Math.max(audioNext, audio.currentTime + 0.03);
+    player.start(audioNext);
+    audioNext += frames / 44100;
+  }
+  // Gamepads, read each frame while a window is open, and sent when something changes
+  function pollPads() {
+    cancelAnimationFrame(padTimer);
+    if (game.hidden || !worker) return;
+    const pads = [];
+    for (const pad of navigator.getGamepads ? navigator.getGamepads() : []) {
+      if (!pad || pads.length >= 4) continue;
+      const b = pad.buttons;
+      pads.push({ buttons: b.map((x) => x.pressed), triggers: [b[6] ? b[6].value : 0, b[7] ? b[7].value : 0], axes: Array.from(pad.axes), packet: 0 });
+    }
+    const text = JSON.stringify(pads);
+    if (text !== padsSent) {
+      padsSent = text;
+      pads.forEach((pad, i) => (pad.packet = Date.now() & 0x7fffffff));
+      worker.postMessage({ type: "pads", pads });
+    }
+    padTimer = requestAnimationFrame(pollPads);
+  }
+  $("game-close").addEventListener("click", () => send([[16, 0, 0]]));
+  function onScreenMessage(m) {
+    switch (m.type) {
+      case "window": showWindow(m.title, m.width, m.height); return true;
+      case "window-show": return true;
+      case "window-title": gameTitle.textContent = m.title; return true;
+      case "window-size":
+        windowSize = [m.width, m.height];
+        canvas.style.aspectRatio = m.width + " / " + m.height;
+        canvas.style.width = m.width + "px";
+        return true;
+      case "window-closed": hideWindow(); return true;
+      case "window-ended": game.classList.add("ended"); return true;
+      case "sound": playSamples(m.samples); return true;
+      case "sound-stop": stopAudio(); return true;
+      case "sound-volume":
+        audioVolume = m.volume;
+        if (audioGain) audioGain.gain.value = m.volume;
+        return true;
+    }
+    return false;
+  }
+
   // --- Running ---
 
   let worker = null;
@@ -387,6 +549,9 @@
     if (!worker) return;
     worker.terminate();
     worker = null;
+    stopAudio();
+    if (!game.hidden) game.classList.add("ended");
+    cancelAnimationFrame(padTimer);
     setRunning(false);
     if (words) {
       if (decoder) append(decoder.decode(), "");
@@ -400,11 +565,15 @@
     printedAny = false;
     decoder = new TextDecoder();
     started = performance.now();
+    hideWindow();
+    startAudio();
     worker = makeWorker();
     const mine = worker;
+    const offscreen = newCanvas();
     worker.onmessage = (message) => {
       if (worker !== mine) return;
       const m = message.data;
+      if (onScreenMessage(m)) return;
       if (m.type === "out") {
         const text = decoder.decode(bytesToArray(m.bytes), { stream: true });
         if (text) printedAny = true;
@@ -418,13 +587,16 @@
       stop(null);
       status.textContent = "Something went wrong";
     };
-    worker.postMessage({ source: source.value, stdin: stdin.value, fileName: FILE, files: [...files] });
+    const job = { source: source.value, stdin: stdin.value, fileName: FILE, files: [...files], canvas: offscreen };
+    worker.postMessage(job, offscreen ? [offscreen] : []);
     setRunning(true);
   }
   function finish(m) {
     append(decoder.decode(), "");
     worker.terminate();
     worker = null;
+    cancelAnimationFrame(padTimer);
+    if (!game.hidden) game.classList.add("ended");
     setRunning(false);
     if (m.files) setFiles(m.files);
     if (m.compileErrors) {

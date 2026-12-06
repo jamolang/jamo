@@ -207,14 +207,108 @@
   // Where the program is, as one number: the line, plus the file times this
   const FILE_STEP = 1000000;
 
+  // Windows functions that may wait. With waiting on, they hand back a Promise, so the page can send keys
+  // and show frames while the program waits for its next frame
+  const WAITING_EXTERNS = new Set(["kernel32.dll|Sleep", "user32.dll|PeekMessageW"]);
+  // Keys in the checked tree that point at types, variables or other functions, not at code inside this one
+  const NOT_CODE = new Set(["type", "toType", "structType", "matchType", "variable", "kept", "captured", "fn", "fnInfo", "methods", "ret", "owner", "ownerType"]);
+
+  // What one function's code calls: functions by name, function values, and lambdas written inside it
+  function callsIn(body) {
+    const found = { calls: new Set(), indirect: false, values: new Set(), lambdas: [] };
+    const seen = new Set();
+    const walk = (node) => {
+      if (node === null || typeof node !== "object" || seen.has(node)) return;
+      seen.add(node);
+      if (Array.isArray(node)) {
+        for (const item of node) walk(item);
+        return;
+      }
+      switch (node.k) {
+        case "call":
+          if (node.fn && node.builtin !== "callback") found.calls.add(node.fn);
+          break;
+        case "mcall":
+          if (node.fn && !node.arrayOp) found.calls.add(node.fn);
+          break;
+        case "cvalue":
+          found.indirect = true;
+          break;
+        case "fval":
+          found.values.add(node.fn);
+          break;
+        case "toiface":
+          for (const fn of node.methods) found.values.add(fn);
+          break;
+        case "lambda":
+          found.values.add(node.fnInfo);
+          found.lambdas.push(node.fnInfo);
+          break;
+      }
+      for (const key of Object.keys(node)) if (!NOT_CODE.has(key)) walk(node[key]);
+    };
+    walk(body);
+    return found;
+  }
+
+  // Which functions must be async: those that reach a waiting extern, by name or through a function value
+  // everything: tests make every function async, the hardest case for the generated code
+  function findWaiting(checked, everything) {
+    const waiting = new Set();
+    const units = new Map();
+    const todo = checked.functions.filter((f) => !f.isLambda);
+    if (everything) {
+      const all = new Set();
+      const walk = [...todo];
+      while (walk.length) {
+        const fn = walk.pop();
+        if (all.has(fn) || fn.dll || !fn.body) continue;
+        all.add(fn);
+        walk.push(...callsIn(fn.body).lambdas);
+      }
+      for (const fn of all) waiting.add(fn);
+      return { waiting, indirect: true };
+    }
+    for (const fn of todo) if (fn.dll && WAITING_EXTERNS.has(fn.dll.toLowerCase() + "|" + fn.name)) waiting.add(fn);
+    while (todo.length) {
+      const fn = todo.pop();
+      if (units.has(fn) || fn.dll || !fn.body) continue;
+      const found = callsIn(fn.body);
+      units.set(fn, found);
+      for (const inner of found.lambdas) todo.push(inner);
+    }
+    let indirect = false;
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const [fn, found] of units) {
+        if (waiting.has(fn)) continue;
+        if ((found.indirect && indirect) || [...found.calls].some((c) => waiting.has(c))) {
+          waiting.add(fn);
+          changed = true;
+        }
+      }
+      if (!indirect && [...units.values()].some((found) => [...found.values].some((v) => waiting.has(v)))) {
+        indirect = true;
+        changed = true;
+      }
+    }
+    return { waiting, indirect };
+  }
+
   class Gen {
-    constructor(checked, fileName) {
+    constructor(checked, fileName, canWait) {
       this.checked = checked;
       this.ty = checked.types;
       this.typeList = [];
       this.typeIndex = new Map();
       this.fileName = fileName;
       this.temp = 0;
+      const found = canWait ? findWaiting(checked, canWait === "everything") : { waiting: new Set(), indirect: false };
+      this.waiting = found.waiting;
+      this.waitsIndirect = found.indirect;
+    }
+    awaits(fn) {
+      return this.waiting.has(fn);
     }
     T(t) {
       if (!this.typeIndex.has(t)) {
@@ -248,7 +342,8 @@
       for (const fn of fns) out.push(fn.dll ? this.extern(fn) : this.func(fn));
       const setup = this.checked.setup;
       out.push("return {");
-      out.push("  run() { " + (setup ? this.fnName(setup) + "(); " : "") + "Fmain(); },");
+      if (this.waiting.size > 0) out.push("  async run() { " + (setup ? "await " + this.fnName(setup) + "(); " : "") + "await Fmain(); },");
+      else out.push("  run() { " + (setup ? this.fnName(setup) + "(); " : "") + "Fmain(); },");
       out.push("  state() { return { line: $L, sp: $sp, fn: $fn.slice(0, $sp + 1), ln: $ln.slice(0, $sp + 1) }; }");
       out.push("};");
       return out.join("\n");
@@ -265,7 +360,11 @@
       if (fn === this.checked.setup) body += fn.body.map((s) => "$L = " + this.at(s) + "; " + (s.variable ? s.variable.js + " = " : "") + this.value(s.value, s.variable ? s.variable.type : s.value.type) + ";").join("\n");
       else body += this.block(fn.body);
       body += "\n$L = $ln[$sp--];";
-      return "function " + this.fnName(fn) + "(" + params + ") {\n" + body + "\n}";
+      return (this.awaits(fn) ? "async " : "") + "function " + this.fnName(fn) + "(" + params + ") {\n" + body + "\n}";
+    }
+    // A call, waited for when the function may wait
+    waitFor(fn, code) {
+      return this.awaits(fn) ? "(await " + code + ")" : code;
     }
     block(stmts) {
       return stmts.map((s) => this.stmt(s)).join("\n");
@@ -392,13 +491,16 @@
         case "mcall":
           if (e.arrayOp === "add") return this.ex(e.left) + ".push(" + this.ex(e.args[0]) + ")";
           if (e.arrayOp === "pop") return "$pop(" + this.ex(e.left) + ")";
-          return this.fnName(e.fn) + "(" + this.ex(e.left) + (e.args.length ? ", " + this.args(e.args) : "") + ")";
-        case "cvalue": return "(" + this.ex(e.left) + ")(" + this.args(e.args) + ")";
+          return this.waitFor(e.fn, this.fnName(e.fn) + "(" + this.ex(e.left) + (e.args.length ? ", " + this.args(e.args) : "") + ")");
+        case "cvalue": {
+          const code = "(" + this.ex(e.left) + ")(" + this.args(e.args) + ")";
+          return this.waitsIndirect ? "(await " + code + ")" : code;
+        }
         case "call":
           if (e.builtin === "hash_of") return "$hash(" + this.ex(e.args[0]) + ", " + (e.args[0].type === ty.STRING) + ")";
           if (e.builtin === "callback") return "$win.callback(" + this.fnName(e.fn) + ")";
           if (e.builtin) return BUILTIN_CODE[e.builtin](e.args.map((a) => this.ex(a)));
-          return this.fnName(e.fn) + "(" + this.args(e.args) + ")";
+          return this.waitFor(e.fn, this.fnName(e.fn) + "(" + this.args(e.args) + ")");
         case "lambda": return this.lambda(e);
         case "index":
           if (e.left.type === ty.STRING) return "$si(" + this.ex(e.left) + ", " + this.ex(e.right) + ")";
@@ -455,7 +557,7 @@
       const fn = e.fnInfo;
       const params = fn.params.map((p) => p.js).join(", ");
       const body = "$fn[++$sp] = " + JSON.stringify(fn.name) + "; $ln[$sp] = $L;\n" + this.block(fn.body) + "\n$L = $ln[$sp--];";
-      const code = "function (" + params + ") {\n" + body + "\n}";
+      const code = (this.awaits(fn) ? "async " : "") + "function (" + params + ") {\n" + body + "\n}";
       if (fn.captured.length === 0) return "(" + code + ")";
       return "((" + fn.captured.map((c) => c.inner.js).join(", ") + ") => " + code + ")(" + fn.captured.map((c) => (c.outer ? c.outer.js : "undefined")).join(", ") + ")";
     }
@@ -465,6 +567,9 @@
 
   // The built-in libraries that work here. The rest need windows, sound, gamepads or the internet
   const WORKING_LIBRARIES = ["builder", "bytes", "dict", "files", "grid", "json", "list", "log", "map", "math", "maybe", "png", "term", "test", "text", "time", "timer", "vec"];
+  // These need a window, so only the playground page has them, where the program can wait between frames
+  const WINDOW_LIBRARIES = ["window", "gfx", "sprite", "particles", "ui", "g3d", "gamepad", "sound"];
+  let allowedLibraries = WORKING_LIBRARIES;
   const BUILT_IN_LABEL = " (built in)";
   const lowerAscii = (text) => text.replace(/[A-Z]+/g, (s) => s.toLowerCase());
 
@@ -489,8 +594,13 @@
             at(use.aliasSpot, "Built-in libraries can't be used with as.");
             continue;
           }
-          if (!WORKING_LIBRARIES.includes(use.path.replace(/\.jamo$/, ""))) {
-            at(use, use.path + " needs Windows itself, so it doesn't work in the playground.", "The playground has " + WORKING_LIBRARIES.join(", ") + ". Programs using the rest run with jamo.exe on Windows.");
+          const library = use.path.replace(/\.jamo$/, "");
+          if (!allowedLibraries.includes(library) && WINDOW_LIBRARIES.includes(library)) {
+            at(use, use.path + " opens a window, so it only runs on the playground page.", "Open it at jamolang.online/playground, where windows, drawing and sound work.");
+            continue;
+          }
+          if (!allowedLibraries.includes(library)) {
+            at(use, use.path + " needs Windows itself, so it doesn't work in the playground.", "The playground has " + allowedLibraries.join(", ") + ". Programs using the rest run with jamo.exe on Windows.");
             continue;
           }
           const key = "built in:" + use.path;
@@ -552,7 +662,10 @@
   }
 
   // problems lists each error and warning in the main file with its spot, for marking them in an editor
-  function compile(sourceText, fileName, checkOnly) {
+  // options.windows: allow window, gfx and the rest, and let the program wait between frames (run gives back a Promise)
+  function compile(sourceText, fileName, checkOnly, options) {
+    const windows = !!(options && options.windows);
+    allowedLibraries = windows ? WORKING_LIBRARIES.concat(WINDOW_LIBRARIES) : WORKING_LIBRARIES;
     const errors = new J.Errors();
     const program = J.newProgram();
     const listed = (list, kind) => list.map((m) => ({ kind, file: m.file, line: m.line, column: m.column, length: m.length, words: m.words, hint: m.hint }));
@@ -562,7 +675,7 @@
     if (errors.count() > 0) return refused();
     const problems = listed(errors.warnings, "warning");
     if (checkOnly) return { ok: true, errors: "", warnings: errors.warningsText(), problems };
-    const gen = new Gen(checked, fileName);
+    const gen = new Gen(checked, fileName, windows && options.everythingWaits ? "everything" : windows);
     const code = gen.program();
     return { ok: true, errors: "", warnings: errors.warningsText(), problems, code, types: gen.typeList, fileName, fileNames: program.fileNames };
   }
@@ -614,7 +727,7 @@
       exists: (path) => disk.isFile(path) || disk.isFolder(path),
     };
     // Text written straight to the console, like WriteFile does, goes after what print has waiting
-    const machine = J.newMachine({ disk, flush, sleep: io.sleep, out: (text) => ((buffer += text), buffer.length >= flushAt && flush()) }, fail);
+    const machine = J.newMachine({ disk, flush, sleep: io.sleep, canWait: !!io.canWait, screen: io.screen, out: (text) => ((buffer += text), buffer.length >= flushAt && flush()) }, fail);
     const win = {
       mem: machine.mem,
       extern: (dll, name, narrow, answerNarrow, answerKind) => J.externFunction(machine, { dll, name }, narrow, answerNarrow, answerKind),
@@ -628,9 +741,13 @@
     const names = compiled.fileNames || [compiled.fileName];
     const where = (code) => names[Math.floor(code / FILE_STEP)] + " line " + (code % FILE_STEP);
     let result = { exitCode: 0, error: "" };
-    try {
-      made.run();
-    } catch (e) {
+    const finish = () => {
+      flush();
+      if (machine.screen) machine.screen.end();
+      result.disk = disk;
+      return result;
+    };
+    const failed = (e) => {
       const state = made.state();
       if (e instanceof JamoFail || e instanceof J.JamoStop) {
         let text = where(state.line) + ": Error: " + e.words + "\n";
@@ -641,10 +758,21 @@
       } else if (e instanceof RangeError && /call stack/i.test(e.message)) {
         result = { exitCode: -1073741571, error: where(state.line) + ": the program ran out of stack, which usually means a function kept calling itself.\n" };
       } else throw e;
+    };
+    let running;
+    try {
+      running = made.run();
+    } catch (e) {
+      failed(e);
     }
-    flush();
-    result.disk = disk;
-    return result;
+    // A program that waits gives back a Promise, and so does run
+    if (running && typeof running.then === "function") {
+      return running.then(finish, (e) => {
+        failed(e);
+        return finish();
+      });
+    }
+    return finish();
   }
 
   Object.assign(J, { compile, run, fmtFloat, JamoFail });

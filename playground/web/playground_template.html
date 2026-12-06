@@ -90,7 +90,7 @@ select { font: 500 14.5px var(--sans); color: var(--title); background: var(--ba
 
 /* Output */
 .side { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
-.side .window:first-child { flex: 1; }
+.side .window.out { flex: 1; }
 .output { flex: 1; min-height: 0; margin: 0; padding: 14px 16px; overflow: auto; color: var(--codetext); font: 13.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .output .err { color: #ff8fb0; }
 .output .warn { color: #d9b35a; }
@@ -117,11 +117,20 @@ select { font: 500 14.5px var(--sans); color: var(--title); background: var(--ba
 
 .note-bar { padding: 0 24px 14px; color: var(--dim); font-size: 13.5px; }
 
+/* The program's window */
+.game { flex: none; }
+.game[hidden] { display: none; }
+.game .stage { display: flex; justify-content: center; align-items: center; padding: 8px; background: #000; }
+.game canvas { display: block; max-width: 100%; max-height: 58vh; height: auto; outline: none; cursor: default; touch-action: none; }
+.game canvas:focus-visible { outline: 2px solid var(--codeaccent); outline-offset: 2px; }
+.game.ended canvas { opacity: .45; }
+.game.ended #game-title::after { content: "  (ended)"; color: var(--codedim); }
+
 @media (max-width: 900px) {
   body { height: auto; }
   .work { grid-template-columns: 1fr; }
   .editor { height: 60vh; flex: none; }
-  .side .window:first-child { min-height: 300px; }
+  .side .window.out { min-height: 300px; }
   nav a.hide-small, .brand small { display: none; }
   .bar, .tools, .work, .note-bar { padding-left: 16px; padding-right: 16px; }
 }
@@ -155,7 +164,11 @@ select { font: 500 14.5px var(--sans); color: var(--title); background: var(--ba
     </div>
   </section>
   <div class="side">
-    <section class="window" aria-label="Output">
+    <section class="window game" id="game" aria-label="The program's window" hidden>
+      <div class="titlebar"><i></i><i></i><i></i><span id="game-title">Window</span><button id="game-close" title="Close the window, like its X on Windows">Close</button></div>
+      <div class="stage" id="stage"></div>
+    </section>
+    <section class="window out" aria-label="Output">
       <div class="titlebar"><i></i><i></i><i></i><span>Output</span><button id="clear">Clear</button></div>
       <pre class="output" id="output" aria-live="polite"><span class="placeholder">Press Run to see what your program prints.</span></pre>
     </section>
@@ -166,7 +179,7 @@ select { font: 500 14.5px var(--sans); color: var(--title); background: var(--ba
     </section>
   </div>
 </main>
-<p class="note-bar">Runs in your browser, with nothing to install. Console programs and the libraries text, math, list, dict, json, files, time, term and more all work here. Windows, sound, gamepads and the internet need <a href="https://jamolang.online/download">jamo.exe</a> on Windows.</p>
+<p class="note-bar">Runs in your browser, with nothing to install. Console programs, windows, 2D and 3D drawing, sound and gamepads all work here, with the libraries text, math, list, dict, json, files, time, term and more. The internet and running other programs need <a href="https://jamolang.online/download">jamo.exe</a> on Windows. Click a program's window to use the keyboard there.</p>
 
 <script id="engine">{{ENGINE}}</script>
 <script id="worker-code" type="text/plain">{{WORKER}}</script>

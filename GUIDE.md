@@ -977,6 +977,24 @@ end
 
 Many requests can run at once. `cancel()` stops one you don't need any more.
 
+Web services often want more than `get` and `post`: another method, like PUT or DELETE, and headers that say what's being sent or who's asking. `request_with` takes the method, the address, what to send, and a list of headers, each one line like `"Name: value"`. `start_with` is the same in the background. `start_net_named` sets the name servers see as the program asking (its User-Agent), which is `Jamo` at first:
+
+```jamo check-only
+use "net.jamo"
+
+func main()
+    var net = start_net_named("Score Keeper 1.0")
+    var headers = ["Content-Type: application/json", "Authorization: Bearer my-key"]
+    var saved = net.request_with("PUT", "https://example.com/scores/sam", "{\"score\": 120}", headers)
+    print(saved.status)
+    var none: [string] = []
+    var gone = net.request_with("DELETE", "https://example.com/scores/sam", "", none)
+    print(gone.status)
+end
+```
+
+A header with a line break in it, or without a `:`, stops the program with an error, so text from somewhere else can't sneak extra headers in.
+
 For multiplayer games, programs can talk to each other directly with links. One program listens on a port, and the others connect to it:
 
 ```jamo check-only

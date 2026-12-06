@@ -337,7 +337,7 @@
       return true;
     },
     Sleep(m, ms) {
-      m.sleep(Number(ms));
+      return m.sleep(Number(ms));
     },
     GetCurrentProcess: () => -1,
     GetCurrentProcessId: (m) => m.processId,
@@ -535,8 +535,15 @@
       started: performance.now(),
       fail,
       out: io.out,
+      screen: null,
+      lastBreath: performance.now(),
       sleep(ms) {
         io.flush();
+        if (io.canWait) {
+          m.lastBreath = performance.now();
+          // Even Sleep(0) lets the page in, so keys and frames keep moving
+          return ms > 0 ? new Promise((done) => setTimeout(done, ms)) : breathe();
+        }
         if (!(ms > 0)) return;
         if (io.sleep) return io.sleep(ms);
         try {
@@ -553,8 +560,31 @@
         m.handles.set(handle, h);
         return handle;
       },
+      // Lets the page in now and then, for programs that never sleep: a Promise when it's time, otherwise nothing
+      breatheSometimes() {
+        if (!io.canWait || performance.now() - m.lastBreath < 30) return undefined;
+        m.lastBreath = performance.now();
+        io.flush();
+        return breathe();
+      },
     };
+    if (io.canWait && J.Screen) m.screen = new J.Screen(m, io.screen || {});
     return m;
+  }
+
+  // The quickest way to let other work in: a message to ourselves, which isn't slowed down like nested timers
+  let breatheChannel = null;
+  const breathers = [];
+  function breathe() {
+    if (typeof MessageChannel === "undefined") return new Promise((done) => setTimeout(done, 0));
+    if (!breatheChannel) {
+      breatheChannel = new MessageChannel();
+      breatheChannel.port1.onmessage = () => breathers.shift()();
+    }
+    return new Promise((done) => {
+      breathers.push(done);
+      breatheChannel.port2.postMessage(0);
+    });
   }
 
   // A Jamo function for one extern: Windows takes i32 inputs as their low 32 bits and f32 ones rounded to 32 bits
@@ -568,7 +598,11 @@
         else if (inputNarrow[i] === "f32") v = Math.fround(v);
         args.push(v);
       }
-      let answer = stand.apply(null, args);
+      const answer = stand.apply(null, args);
+      if (answer && typeof answer.then === "function") return answer.then(shape);
+      return shape(answer);
+    };
+    function shape(answer) {
       if (answerKind === "nothing") return undefined;
       if (answerKind === "bool") return !!answer;
       if (answerKind === "float") return answerNarrow === "f32" ? Math.fround(answer) : +answer;
@@ -576,8 +610,8 @@
       if (typeof answer === "boolean") answer = answer ? 1 : 0;
       if (answerNarrow === "i32") return typeof answer === "bigint" ? Number(BigInt.asIntN(32, answer)) : answer | 0;
       return answer;
-    };
+    }
   }
 
-  Object.assign(J, { Memory, Disk, newMachine, externFunction, windowsHas, exactFixed, JamoStop, JamoExit, CALLBACK_START });
+  Object.assign(J, { Memory, Disk, newMachine, externFunction, windowsHas, exactFixed, JamoStop, JamoExit, CALLBACK_START, MEMORY_START, addWindows: add, breathe });
 })();

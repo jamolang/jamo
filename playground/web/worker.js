@@ -1,15 +1,32 @@
 // The playground's runner. It lives in a Web Worker, after the jamo_*.js files, so a program that never ends
-// can be stopped without freezing the page. Messages to the page: out (printed bytes), warn, done.
+// can be stopped without freezing the page. Messages to the page: out (printed bytes), warn, done, and for
+// programs with a window: window, window-show, window-title, window-size, window-closed, sound, sound-stop and
+// sound-volume. From the page, while a program runs: events (window messages for keys and the mouse) and pads.
 // files come in as [path, bytes] pairs and go back the same way, so a program's saved files are there next run.
+// A program that waits (sleep, or a window's frames) runs as async code, so those messages get in while it waits.
 "use strict";
 const MOST_OUTPUT = 4 * 1024 * 1024;
 
 class TooMuchOutput extends Error {}
 
-self.onmessage = (message) => {
-  const { source, stdin, fileName, files } = message.data;
+let screen = null;
+
+self.onmessage = async (message) => {
+  const d = message.data;
+  if (d.type === "events") {
+    if (screen) screen.events.push(...d.events);
+    return;
+  }
+  if (d.type === "pads") {
+    if (screen) {
+      screen.pads.length = 0;
+      screen.pads.push(...d.pads);
+    }
+    return;
+  }
+  const { source, stdin, fileName, files } = d;
   const started = performance.now();
-  const compiled = JamoLang.compile(source, fileName);
+  const compiled = JamoLang.compile(source, fileName, false, { windows: true });
   if (!compiled.ok) {
     postMessage({ type: "done", compileErrors: compiled.errors, ms: performance.now() - started });
     return;
@@ -19,12 +36,15 @@ self.onmessage = (message) => {
   const disk = new JamoLang.Disk();
   for (const [path, data] of files || []) disk.write(JamoLang.toBytes(path), data);
   const filesNow = () => disk.list().map((f) => [JamoLang.fromBytes(f.path), f.data]);
+  screen = { canvas: d.canvas || null, events: [], pads: [], post: (m, transfer) => postMessage(m, transfer || []) };
   const ranFrom = performance.now();
   try {
-    const result = JamoLang.run(compiled, {
+    const result = await JamoLang.run(compiled, {
       stdin,
       disk,
       flushMs: 40,
+      canWait: true,
+      screen,
       write(bytes) {
         printed += bytes.length;
         postMessage({ type: "out", bytes });
