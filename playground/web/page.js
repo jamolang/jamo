@@ -794,6 +794,12 @@
         status.textContent = "That share link looks broken, so here's an example instead.";
       }
     }
+    // #example=Snake opens an example by its name in the menu, without "Window: ", in any capitals
+    if (hash.has("example")) {
+      const wanted = hash.get("example").toLowerCase().replace(/^window:\s*/, "");
+      const found = EXAMPLES.find((e) => e.name.toLowerCase().replace(/^window:\s*/, "") === wanted);
+      if (found) return { code: found.code, input: found.input };
+    }
     try {
       const saved = localStorage.getItem(SAVE_CODE);
       if (saved !== null && saved.trim() !== "") return { code: saved, input: localStorage.getItem(SAVE_INPUT) || "" };
