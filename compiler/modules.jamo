@@ -104,6 +104,14 @@ func parent_path(path: string): string
     return root + join(parts, "\\")
 end
 
+# After "Did you mean math.jamo?", or alone
+func missing_file_hint(path: string): string
+    if closest(path, builtin_library_names()) != ""
+        return " It looks in the same folder as the file using it, and in Jamo's own libraries."
+    end
+    return "It looks in the same folder as the file using it."
+end
+
 func join_path(folder: string, name: string): string
     if path_root(name) != ""
         return name
@@ -375,7 +383,7 @@ func Loader.add_use(use_line: UseLine, folder: string)
     end
     var found = canonical_path(joined)
     if found == ""
-        self.errors.add(use_line.line, use_line.column, use_line.length, use_line.file, "I can't find a file called " + use_line.path + ".", "It looks in the same folder as the file using it.")
+        self.errors.add(use_line.line, use_line.column, use_line.length, use_line.file, "I can't find a file called " + use_line.path + ".", did_you_mean(closest(use_line.path, builtin_library_names()), "") + missing_file_hint(use_line.path))
         return
     end
     if not is_inside(found, self.root)

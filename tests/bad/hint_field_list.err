@@ -1,0 +1,4 @@
+hint_field_list.jamo line 9: Player has no field called health.
+        print(p.health)
+              ^^^^^^^^
+Player has x, y and speed.

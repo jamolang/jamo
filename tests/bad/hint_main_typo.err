@@ -1,0 +1,4 @@
+hint_main_typo.jamo line 1: This program has no main function, so it has nowhere to start.
+    func mian()
+         ^^^^
+This function is called mian. Did you mean main?

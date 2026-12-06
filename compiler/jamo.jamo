@@ -28,7 +28,7 @@ extern "kernel32.dll" func GetFileAttributesExW(name: int, level: i32, data: int
 const FAILED = 1
 const CLEANER_CHECKS = 2
 const CLEANER_OFF = 4
-const VERSION = "0.10.0"
+const VERSION = "0.11.0"
 const USAGE = "Usage:\n  jamo run file.jamo     Builds it and runs it. Anything after the file goes to the program\n  jamo watch file.jamo   Runs it, then builds and runs it again each time you save a change\n  jamo build file.jamo   Writes file.exe beside the source\n  jamo build --window file.jamo   Writes a window program, with no console behind it\n  jamo run --trace file.jamo     Shows each of the program's own functions as it starts\n  jamo check file.jamo   Finds mistakes without writing an .exe\n  jamo debug file.jamo   Runs it with breakpoints, stepping and a look at its variables\n  jamo test              Runs the test_ functions in every _test.jamo file here, or: jamo test folder or file\n  jamo new name          Makes a folder called name, with a program to start from\n  jamo new --game name   Makes it with a small window game to start from instead\n  jamo fmt file.jamo     Tidies the indentation and spacing, without changing what it does\n  jamo doc file.jamo     Writes a web page of its functions, structs and comments. Works on gfx.jamo and the other libraries too\n  jamo get name          Downloads a package from the package list into packages. Or: jamo get someone/project\n  jamo packages          Shows the package list. jamo packages word finds the ones about word\n  jamo version           Shows which Jamo this is\n  jamo help              Shows this\n"
 # The game jamo new --game starts from: a player that moves, a coin to catch, and a score
 const NEW_GAME = "use \"gfx.jamo\"\nuse \"math.jamo\"\n\nconst WIDTH = 640\nconst HEIGHT = 480\nconst SIZE = 32.0\nconst SPEED = 4.0\n\n# Everything the game keeps track of lives in one struct, passed to the functions that need it\nstruct Game\n    x: float\n    y: float\n    coin_x: float\n    coin_y: float\n    score: int\nend\n\nfunc Game.move(window: Window)\n    if window.key_down(\"left\")\n        self.x -= SPEED\n    end\n    if window.key_down(\"right\")\n        self.x += SPEED\n    end\n    if window.key_down(\"up\")\n        self.y -= SPEED\n    end\n    if window.key_down(\"down\")\n        self.y += SPEED\n    end\n    self.x = clamp(self.x, 0.0, float(WIDTH) - SIZE)\n    self.y = clamp(self.y, 0.0, float(HEIGHT) - SIZE)\nend\n\n# Touching the coin scores a point, and the coin jumps somewhere new\nfunc Game.catch_coin()\n    if abs(self.x + SIZE / 2.0 - self.coin_x) < 24.0 and abs(self.y + SIZE / 2.0 - self.coin_y) < 24.0\n        self.score += 1\n        self.coin_x = 20.0 + random_float() * float(WIDTH - 40)\n        self.coin_y = 60.0 + random_float() * float(HEIGHT - 80)\n    end\nend\n\nfunc Game.draw(screen: Gfx)\n    screen.clear(rgb(24, 28, 44))\n    screen.circle(self.coin_x, self.coin_y, 10.0, rgb(255, 210, 60))\n    screen.rect(self.x, self.y, SIZE, SIZE, rgb(90, 200, 255))\n    screen.text(f\"Coins: {self.score}\", 16.0, 16.0, 24.0, rgb(255, 255, 255))\nend\n\nfunc main()\n    var window = open_window(\"My game\", WIDTH, HEIGHT)\n    var screen = start_gfx(window)\n    var game = Game{x: 300.0, y: 220.0, coin_x: 120.0, coin_y: 120.0, score: 0}\n    while window.is_open()\n        if window.key_pressed(\"escape\")\n            window.close()\n        end\n        game.move(window)\n        game.catch_coin()\n        game.draw(screen)\n        screen.show()\n        window.wait_frame(60)\n    end\nend\n"
@@ -240,6 +240,131 @@ func run(exe_path: string, inputs: [string]): int
     CloseHandle(handle)
     CloseHandle(peek_i64(process, 8))
     return peek_i32(exit_code, 0)
+end
+
+# jamo run: like run, but it reads what the program writes to its error output and passes it on. After a run error's
+# first line, like "game.jamo line 12: Error: ...", it shows that line of the code, the way build errors do. The .exe
+# itself stays small: only jamo run knows the code.
+func run_showing_lines(exe_path: string, inputs: [string], source: string): int
+    var full = full_path(exe_path)
+    if full == ""
+        full = exe_path
+    end
+    var command = "\"" + full + "\""
+    for input in inputs
+        command = add_to_command(command, input)
+    end
+    var security = memory(24)
+    poke_i32(security, 0, 24)
+    poke_i32(security, 16, 1)
+    var ends = memory(16)
+    if not CreatePipe(ends, ends + 8, security, 0)
+        return run(exe_path, inputs)
+    end
+    var reading = peek_i64(ends, 0)
+    var writing = peek_i64(ends, 8)
+    SetHandleInformation(reading, 1, 0)
+    var startup = memory(STARTUP_INFO_SIZE)
+    poke_i32(startup, 0, STARTUP_INFO_SIZE)
+    poke_i32(startup, 60, USE_STANDARD_HANDLES)
+    poke_i64(startup, 80, GetStdHandle(STANDARD_INPUT))
+    poke_i64(startup, 88, GetStdHandle(STANDARD_OUTPUT))
+    poke_i64(startup, 96, writing)
+    var process = memory(PROCESS_INFO_SIZE)
+    var started = CreateProcessW(0, wide(command), 0, 0, true, 0, 0, 0, startup, process)
+    CloseHandle(writing)
+    if not started
+        CloseHandle(reading)
+        complain(f"I built {exe_path}, but Windows wouldn't start it (error {GetLastError()}).\n")
+        return FAILED
+    end
+    var errors_out = GetStdHandle(STANDARD_ERROR)
+    var buffer = memory(4096)
+    var got = memory(8)
+    var written = memory(8)
+    var line = ""
+    var shown = false
+    while true
+        poke_i32(got, 0, 0)
+        if not ReadFile(reading, buffer, 4096, got, 0) or peek_i32(got, 0) <= 0
+            break
+        end
+        var count = peek_i32(got, 0)
+        if shown
+            WriteFile(errors_out, buffer, count, written, 0)
+            continue
+        end
+        # Line by line until the code is shown, so it goes right under the error, before "called from"
+        line = line + memory_text(buffer, count)
+        while not shown and contains(line, "\n")
+            var at = find(line, "\n")
+            var whole = slice(line, 0, at + 1)
+            line = slice(line, at + 1, len(line))
+            write_raw(errors_out, whole)
+            var code = code_line_for(whole, source)
+            if code != ""
+                write_out(STANDARD_ERROR, code + "\n")
+                shown = true
+            end
+        end
+        if shown
+            write_raw(errors_out, line)
+            line = ""
+        end
+    end
+    write_raw(errors_out, line)
+    CloseHandle(reading)
+    var handle = peek_i64(process, 0)
+    WaitForSingleObject(handle, WAIT_FOREVER)
+    var exit_code = memory(8)
+    poke_i32(exit_code, 0, FAILED)
+    GetExitCodeProcess(handle, exit_code)
+    CloseHandle(handle)
+    CloseHandle(peek_i64(process, 8))
+    return peek_i32(exit_code, 0)
+end
+
+# Writes text as it is, with no line ending changes
+func write_raw(handle: int, text: string)
+    if len(text) == 0
+        return
+    end
+    var place = memory(len(text))
+    for i in 0..len(text)
+        poke_u8(place, i, byte(text, i))
+    end
+    WriteFile(handle, place, len(text), memory(8), 0)
+end
+
+# For a run error's first line, "name line N: Error: ...", that line of the code indented like a build error, or ""
+func code_line_for(message: string, source: string): string
+    var words = trim(message)
+    var error_at = find(words, ": Error: ")
+    var line_at = find(words, " line ")
+    if error_at < 0 or line_at < 0 or line_at > error_at
+        return ""
+    end
+    var number = int_or(slice(words, line_at + 6, error_at), 0)
+    var name = slice(words, 0, line_at)
+    var text = ""
+    var path = join_path(parent_path(full_path(source)), name)
+    if file_name(source) == name and exists(source)
+        path = source
+    end
+    if exists(path)
+        try
+            text = read_file(path)
+        catch
+            return ""
+        end
+    else
+        text = builtin_library(name)
+    end
+    var lines = split(replace(text, "\r\n", "\n"), "\n")
+    if number < 1 or number > len(lines) or trim(lines[number - 1]) == ""
+        return ""
+    end
+    return "    " + lines[number - 1]
 end
 
 # --- jamo new ---
@@ -1337,7 +1462,7 @@ func command_answer(words: [string]): int
     for i in first..len(words)
         inputs.add(words[i])
     end
-    return run(exe_path, inputs)
+    return run_showing_lines(exe_path, inputs, words[first - 1])
 end
 
 # --- jamo get: downloads a package, a library someone shared on GitHub ---

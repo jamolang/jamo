@@ -270,7 +270,7 @@ Hello, Sam!
 
 Functions can be written in any order, and can call themselves.
 
-If a program stops with a problem while it's running, Jamo shows where, and which calls led there:
+If a program stops with a problem while it's running, `jamo run` shows the line of code where it happened, and which calls led there:
 
 ```jamo
 func half(n: int, by: int): int
@@ -284,6 +284,7 @@ end
 
 ```error
 main.jamo line 2: Error: division by zero
+        return n / by
     called from main, main.jamo line 6
 ```
 

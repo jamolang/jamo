@@ -88,6 +88,14 @@
     return best;
   }
   const didYouMean = (close, otherwise) => (close === "" ? otherwise : "Did you mean " + close + "?");
+  J.closestName = (name, options) => closest(name, options);
+  // "Player has x, y and speed.", for up to 8 fields, or ""
+  function fieldListWords(owner, fields) {
+    if (fields.length === 0 || fields.length > 8) return "";
+    let words = fields[0];
+    for (let i = 1; i < fields.length; i++) words += (i === fields.length - 1 ? " and " : ", ") + fields[i];
+    return owner + " has " + words + ".";
+  }
 
   // Functions built into the language, for "Did you mean" when a call has a typo
   const BUILTIN_FUNCTION_NAMES = ["print", "len", "int", "float", "string", "input", "args", "read_file", "write_file", "exists", "fail"];
@@ -472,6 +480,13 @@
     checkMain() {
       if (!this.functions.has("main") && this.genericFunctions.has("main")) return;
       if (!this.functions.has("main")) {
+        const mine = [...this.functions.keys()].filter((n) => this.functions.get(n).file === 0 && !n.includes("<") && !n.includes(".")).sort(byBytes);
+        const close = closest("main", mine);
+        if (close !== "") {
+          const fn = this.functions.get(close);
+          this.add(fn.line, fn.column, fn.length, fn.file, "This program has no main function, so it has nowhere to start.", "This function is called " + close + ". Did you mean main?");
+          return;
+        }
         this.add(1, 0, 1, -1, "This program has no main function, so it has nowhere to start.", "Add one:\n    func main()\n        print(42)\n    end");
         return;
       }
@@ -1261,7 +1276,7 @@
       return field.type;
     }
     reportUnknownField(t, name, spot) {
-      this.add(spot.line, spot.column, spot.length, spot.file, t.name + " has no field called " + name + ".", didYouMean(closest(name, t.fields.map((f) => f.name)), ""));
+      this.add(spot.line, spot.column, spot.length, spot.file, t.name + " has no field called " + name + ".", didYouMean(closest(name, t.fields.map((f) => f.name)), fieldListWords(t.name, t.fields.map((f) => f.name))));
     }
     checkInputs(e, inputs, given) {
       for (let i = 0; i < given.length; i++) {

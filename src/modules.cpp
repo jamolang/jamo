@@ -1,5 +1,6 @@
 #include "modules.hpp"
 
+#include <algorithm>
 #include <cwctype>
 #include <map>
 #include <fstream>
@@ -7,6 +8,36 @@
 
 #include "libraries.hpp"
 #include "parser.hpp"
+
+// How many letters must change to turn a into b, like letters_different in checker.cpp
+static int letter_changes(const std::string& a, const std::string& b) {
+    std::vector<int> row(b.size() + 1);
+    for (size_t j = 0; j <= b.size(); j++) row[j] = static_cast<int>(j);
+    for (size_t i = 1; i <= a.size(); i++) {
+        int diagonal = row[0];
+        row[0] = static_cast<int>(i);
+        for (size_t j = 1; j <= b.size(); j++) {
+            const int above = row[j];
+            row[j] = std::min({above + 1, row[j - 1] + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1)});
+            diagonal = above;
+        }
+    }
+    return row[b.size()];
+}
+
+// The built-in library whose name is closest to a missing file's, the way checker.cpp's closest picks names, or ""
+static std::string closest_library(const std::string& name) {
+    std::string best;
+    int best_score = 3;
+    for (const std::string& option : builtin_library_names()) {
+        const int score = letter_changes(name, option);
+        if (score < best_score && score < static_cast<int>(std::max(name.size(), option.size()))) {
+            best = option;
+            best_score = score;
+        }
+    }
+    return best;
+}
 
 namespace fs = std::filesystem;
 
@@ -153,7 +184,10 @@ private:
         std::error_code problem;
         const fs::path found = fs::canonical(joined, problem);
         if (problem) {
-            errors.add(use.spot, "I can't find a file called " + use.path + ".", "It looks in the same folder as the file using it.");
+            const std::string close = closest_library(use.path);
+            errors.add(use.spot, "I can't find a file called " + use.path + ".",
+                       close.empty() ? "It looks in the same folder as the file using it."
+                                     : "Did you mean " + close + "? It looks in the same folder as the file using it, and in Jamo's own libraries.");
             return;
         }
         if (!is_inside(found, root)) {

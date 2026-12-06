@@ -634,7 +634,9 @@
         }
         const key = lowerAscii(parts.join("\\"));
         if (!seen.has(key)) {
-          at(use, "I can't find a file called " + use.path + ".", "It looks in the same folder as the file using it.");
+          const close = J.closestName(use.path, Object.keys(libraries).sort());
+          at(use, "I can't find a file called " + use.path + ".", close === "" ? "It looks in the same folder as the file using it."
+            : "Did you mean " + close + "? It looks in the same folder as the file using it, and in Jamo's own libraries.");
           continue;
         }
         const target = seen.get(key);

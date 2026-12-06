@@ -377,16 +377,16 @@ def test_warnings_and_calls(work):
     # A run error while the variables outside functions are being set up says so in its list of calls
     (folder / "setup.jamo").write_text("var items = make_items()\n\nfunc make_items(): [int]\n    var made: [int] = []\n    print(made[3])\n    return made\nend\n\nfunc main()\n    print(len(items))\nend\n", encoding="utf-8")
     result = run([str(JAMO), "run", str(folder / "setup.jamo")])
-    want = "setup.jamo line 5: Error: index 3 is outside this array, which has 0 items\n    called from setting up the variables outside functions, setup.jamo line 1\n"
+    want = "setup.jamo line 5: Error: index 3 is outside this array, which has 0 items\n        print(made[3])\n    called from setting up the variables outside functions, setup.jamo line 1\n"
     report("a run error while setting up variables outside functions", result.returncode == 1 and clean(result.stderr) == want and result.stdout == "", f"{result.returncode}\n{result.stderr}\nwanted:\n{want}")
 
     (folder / "chain.jamo").write_bytes((GOOD / "call_chain_error.jamo").read_bytes())
     result = run([str(JAMO), "run", str(folder / "chain.jamo")])
-    want = "chain.jamo line 6: Error: division by zero\n    called from divide, chain.jamo line 10\n    called from main, chain.jamo line 14\n"
+    want = "chain.jamo line 6: Error: division by zero\n        return self.size / parts\n    called from divide, chain.jamo line 10\n    called from main, chain.jamo line 14\n"
     report("a run error shows the calls that led there", result.returncode == 1 and clean(result.stderr) == want, f"{result.returncode}\n{result.stderr}\nwanted:\n{want}")
     (folder / "deep.jamo").write_text("func down(n: int): int\n    return 1 / n + down(n - 1)\nend\n\nfunc main()\n    print(down(50))\nend\n", encoding="utf-8")
     result = run([str(JAMO), "run", str(folder / "deep.jamo")])
-    want = "deep.jamo line 2: Error: division by zero\n" + "    called from down, deep.jamo line 2\n" * 10 + "    and more calls before those\n"
+    want = "deep.jamo line 2: Error: division by zero\n        return 1 / n + down(n - 1)\n" + "    called from down, deep.jamo line 2\n" * 10 + "    and more calls before those\n"
     report("a very long chain of calls gets cut short", result.returncode == 1 and clean(result.stderr) == want, f"{result.returncode}\n{result.stderr}")
 
 
@@ -708,14 +708,14 @@ def test_trace(work):
     (folder / "inner.jamo").write_text("func divide(a: int, b: int): int\n    return a / b\nend\nfunc main()\n    func split_up(n: int): int\n        return divide(10, n)\n    end\n    print(split_up(0))\nend\n", encoding="utf-8")
     for compiler in (JAMO, CPP_JAMO):
         ran = run([str(compiler), "run", str(folder / "inner.jamo")], cwd=folder)
-        want = "inner.jamo line 2: Error: division by zero\n    called from split_up, inner.jamo line 6\n    called from main, inner.jamo line 8\n"
+        want = "inner.jamo line 2: Error: division by zero\n        return a / b\n    called from split_up, inner.jamo line 6\n    called from main, inner.jamo line 8\n"
         report(f"a run error in a function inside a function, from {compiler.name}", ran.returncode == 1 and clean(ran.stderr) == want, ran.stderr)
     plain = run([str(JAMO), "run", str(folder / "t.jamo")], cwd=folder)
     report("without --trace nothing extra is written", plain.returncode == 0 and plain.stderr == "", plain.stderr)
     # A function written straight into a variable, a struct field or an assignment is shown by that name
     shutil.copy(ROOT / "tests" / "debug" / "function_names.jamo", folder / "names.jamo")
     want = ("(setting up the variables outside functions)\nmain\n  jump\n  move\n  later\n  global_step\n  make\n  (lambda 2)\n  move\n"
-            "names.jamo line 19: Error: division by zero\n    called from main, names.jamo line 23\n")
+            "names.jamo line 19: Error: division by zero\n            var y = 10 / x\n    called from main, names.jamo line 23\n")
     for compiler in (JAMO, CPP_JAMO):
         ran = run([str(compiler), "run", "--trace", str(folder / "names.jamo")], cwd=folder)
         report(f"--trace names a function by the variable or field it's stored in, from {compiler.name}", ran.returncode == 1 and clean(ran.stderr) == want and clean(ran.stdout) == "20\n", ran.stdout + ran.stderr)
@@ -5300,7 +5300,7 @@ def test_special_cases(work):
     # A float too large for an int stops with a clear error
     (work / "too_large.jamo").write_text("func main()\n    var zero = 0.0\n\n    print(int(1.0 / zero))\nend\n", encoding="utf-8")
     result = run([str(JAMO), "run", str(work / "too_large.jamo")])
-    report("a float too large for an int gives a clear error", result.returncode == 1 and clean(result.stderr) == "too_large.jamo line 4: Error: this float doesn't fit in an int\n", f"{result.returncode} {result.stderr}")
+    report("a float too large for an int gives a clear error", result.returncode == 1 and clean(result.stderr) == "too_large.jamo line 4: Error: this float doesn't fit in an int\n        print(int(1.0 / zero))\n", f"{result.returncode} {result.stderr}")
 
     # jamo run passes back the exit code, and output arrives
     (work / "ok.jamo").write_text("func main()\n    print(1)\nend\n", encoding="utf-8")
@@ -5308,7 +5308,7 @@ def test_special_cases(work):
     report("jamo run works", result.returncode == 0 and clean(result.stdout) == "1\n", result.stdout + result.stderr)
     (work / "zero.jamo").write_text("func main()\n    var d = 0\n    print(1 / d)\nend\n", encoding="utf-8")
     result = run([str(JAMO), "run", str(work / "zero.jamo")])
-    report("jamo run passes back exit code 1", result.returncode == 1 and clean(result.stderr) == "zero.jamo line 3: Error: division by zero\n", f"{result.returncode} {result.stderr}")
+    report("jamo run passes back exit code 1", result.returncode == 1 and clean(result.stderr) == "zero.jamo line 3: Error: division by zero\n        print(1 / d)\n", f"{result.returncode} {result.stderr}")
 
     # Bad commands
     for command in ([], ["build"], ["nope", "x.jamo"], ["build", "missing.jamo"], ["build", str(work / "ok.txt")]):
@@ -5470,13 +5470,13 @@ def test_input_and_files(work):
     report("the file really has that name and text", (folder / "my file caf\u00e9.txt").exists() and (folder / "big.txt").stat().st_size == 1310720)
     (folder / "bad read.jamo").write_text('func main()\n    print("before")\n    print(read_file("nope.txt"))\nend\n', encoding="utf-8")
     result = run([str(JAMO), "run", str(folder / "bad read.jamo")], cwd=folder)
-    report("a failed read stops with a clear error", result.returncode == 1 and clean(result.stderr) == "bad read.jamo line 3: Error: can't read the file nope.txt.\n" and clean(result.stdout) == "before\n", f"{result.returncode} {result.stderr}")
+    report("a failed read stops with a clear error", result.returncode == 1 and clean(result.stderr) == "bad read.jamo line 3: Error: can't read the file nope.txt.\n        print(read_file(\"nope.txt\"))\n" and clean(result.stdout) == "before\n", f"{result.returncode} {result.stderr}")
     (folder / "bad write.jamo").write_text('func main()\n    write_file("no such folder/a.txt", "x")\nend\n', encoding="utf-8")
     result = run([str(JAMO), "run", str(folder / "bad write.jamo")], cwd=folder)
-    report("a failed write stops with a clear error", result.returncode == 1 and clean(result.stderr) == "bad write.jamo line 2: Error: can't write the file no such folder/a.txt.\n", f"{result.returncode} {result.stderr}")
+    report("a failed write stops with a clear error", result.returncode == 1 and clean(result.stderr) == "bad write.jamo line 2: Error: can't write the file no such folder/a.txt.\n        write_file(\"no such folder/a.txt\", \"x\")\n", f"{result.returncode} {result.stderr}")
     (folder / "bad number.jamo").write_text('func main()\n    print(float("1.5x"))\nend\n', encoding="utf-8")
     result = run([str(JAMO), "run", str(folder / "bad number.jamo")], cwd=folder)
-    report("a failed number conversion stops with a clear error", result.returncode == 1 and clean(result.stderr) == "bad number.jamo line 2: Error: can't turn \"1.5x\" into a float\n", f"{result.returncode} {result.stderr}")
+    report("a failed number conversion stops with a clear error", result.returncode == 1 and clean(result.stderr) == "bad number.jamo line 2: Error: can't turn \"1.5x\" into a float\n        print(float(\"1.5x\"))\n", f"{result.returncode} {result.stderr}")
 
 
 # --- Text turned into numbers, checked against Python ---

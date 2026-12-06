@@ -33,7 +33,7 @@ const int TRACING = 32;
 bool debugging = false;  // --debug: the program comes with jamo_debugger.jamo and a call to it before each line
 const int RENAME_ATTEMPTS = 20;
 const DWORD RENAME_WAIT_MS = 50;
-const char* const VERSION = "0.10.0";
+const char* const VERSION = "0.11.0";
 const DWORD WATCH_WAIT_MS = 250;    // How often jamo watch looks for a change
 const DWORD WATCH_SETTLE_MS = 150;  // How long it waits after one
 const char* const USAGE =
@@ -264,6 +264,123 @@ int run(const fs::path& exe_path, const std::vector<std::wstring>& inputs) {
         std::fprintf(stderr, "I built %s, but Windows wouldn't start it (error %lu).\n", as_text(exe_path).c_str(), GetLastError());
         return FAILED;
     }
+    WaitForSingleObject(process.hProcess, INFINITE);
+    DWORD exit_code = FAILED;
+    GetExitCodeProcess(process.hProcess, &exit_code);
+    CloseHandle(process.hProcess);
+    CloseHandle(process.hThread);
+    return static_cast<int>(exit_code);
+}
+
+static std::string trimmed(const std::string& text) {
+    const auto space = [](char letter) { return letter == ' ' || letter == '\t' || letter == '\r' || letter == '\n'; };
+    size_t from = 0;
+    size_t to = text.size();
+    while (from < to && space(text[from])) from++;
+    while (to > from && space(text[to - 1])) to--;
+    return text.substr(from, to - from);
+}
+
+// For a run error's first line, "name line N: Error: ...", that line of the code indented like a build error, or ""
+static std::string code_line_for(const std::string& message, const fs::path& source) {
+    const std::string words = trimmed(message);
+    const size_t error_at = words.find(": Error: ");
+    const size_t line_at = words.find(" line ");
+    if (error_at == std::string::npos || line_at == std::string::npos || line_at > error_at) return "";
+    const std::string digits = words.substr(line_at + 6, error_at - line_at - 6);
+    long long number = 0;
+    if (digits.empty() || digits.size() > 9 || !std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; })) return "";
+    number = std::stoll(digits);
+    const std::string name = words.substr(0, line_at);
+    std::error_code problem;
+    fs::path path = fs::absolute(source, problem).parent_path() / fs::path(std::u8string(name.begin(), name.end()));
+    if (as_text(source.filename()) == name && fs::exists(source, problem)) path = source;
+    std::string text;
+    if (fs::exists(path, problem)) {
+        std::ifstream file(path, std::ios::binary);
+        if (!file) return "";
+        text.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    } else if (const char* library = builtin_library(name)) {
+        text = library;
+    }
+    std::vector<std::string> lines;
+    size_t start = 0;
+    while (true) {
+        const size_t end = text.find('\n', start);
+        std::string line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        lines.push_back(line);
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    if (number < 1 || number > static_cast<long long>(lines.size()) || trimmed(lines[number - 1]).empty()) return "";
+    return "    " + lines[number - 1];
+}
+
+// jamo run: like run, but it reads what the program writes to its error output and passes it on. After a run error's
+// first line it shows that line of the code, the way build errors do. Same as run_showing_lines in compiler/jamo.jamo
+int run_showing_lines(const fs::path& exe_path, const std::vector<std::wstring>& inputs, const fs::path& source) {
+    SECURITY_ATTRIBUTES security = {};
+    security.nLength = sizeof(security);
+    security.bInheritHandle = TRUE;
+    HANDLE reading = nullptr;
+    HANDLE writing = nullptr;
+    if (!CreatePipe(&reading, &writing, &security, 0)) return run(exe_path, inputs);
+    SetHandleInformation(reading, HANDLE_FLAG_INHERIT, 0);
+    std::error_code problem;
+    const fs::path full_path = fs::absolute(exe_path, problem);
+    std::wstring command = L"\"" + (problem ? exe_path : full_path).wstring() + L"\"";
+    for (const std::wstring& input : inputs) add_to_command(command, input);
+    STARTUPINFOW startup = {};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    startup.hStdError = writing;
+    PROCESS_INFORMATION process = {};
+    const BOOL started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process);
+    CloseHandle(writing);
+    if (!started) {
+        CloseHandle(reading);
+        std::fprintf(stderr, "I built %s, but Windows wouldn't start it (error %lu).\n", as_text(exe_path).c_str(), GetLastError());
+        return FAILED;
+    }
+    const HANDLE errors_out = GetStdHandle(STD_ERROR_HANDLE);
+    char buffer[4096];
+    std::string line;
+    bool shown = false;
+    while (true) {
+        DWORD got = 0;
+        if (!ReadFile(reading, buffer, sizeof(buffer), &got, nullptr) || got == 0) break;
+        DWORD written = 0;
+        if (shown) {
+            WriteFile(errors_out, buffer, got, &written, nullptr);
+            continue;
+        }
+        // Line by line until the code is shown, so it goes right under the error, before "called from"
+        line.append(buffer, got);
+        size_t at;
+        while (!shown && (at = line.find('\n')) != std::string::npos) {
+            const std::string whole = line.substr(0, at + 1);
+            line.erase(0, at + 1);
+            WriteFile(errors_out, whole.data(), static_cast<DWORD>(whole.size()), &written, nullptr);
+            const std::string code = code_line_for(whole, source);
+            if (!code.empty()) {
+                std::fprintf(stderr, "%s\n", code.c_str());
+                std::fflush(stderr);
+                shown = true;
+            }
+        }
+        if (shown) {
+            WriteFile(errors_out, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
+            line.clear();
+        }
+    }
+    if (!line.empty()) {
+        DWORD written = 0;
+        WriteFile(errors_out, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
+    }
+    CloseHandle(reading);
     WaitForSingleObject(process.hProcess, INFINITE);
     DWORD exit_code = FAILED;
     GetExitCodeProcess(process.hProcess, &exit_code);
@@ -856,7 +973,7 @@ int wmain(int count, wchar_t** words) {
         }
         fs::path exe_path;
         if (!build(fs::path(words[first]), exe_path, cleaner_mode)) return FAILED;
-        return command == L"run" ? run(exe_path, std::vector<std::wstring>(words + first + 1, words + count)) : 0;
+        return command == L"run" ? run_showing_lines(exe_path, std::vector<std::wstring>(words + first + 1, words + count), fs::path(words[first])) : 0;
     } catch (const std::exception& problem) {
         std::fprintf(stderr, "Jamo itself ran into a problem: %s\n", problem.what());
         return FAILED;

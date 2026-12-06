@@ -156,6 +156,22 @@ func closest(name: string, options: [string]): string
     return best
 end
 
+# "Player has x, y and speed.", for up to 8 fields, or nothing
+func field_list_words(owner: string, fields: [string]): string
+    if len(fields) == 0 or len(fields) > 8
+        return ""
+    end
+    var words = fields[0]
+    for i in 1..len(fields)
+        if i == len(fields) - 1
+            words = words + " and " + fields[i]
+        else
+            words = words + ", " + fields[i]
+        end
+    end
+    return owner + " has " + words + "."
+end
+
 func did_you_mean(close: string, otherwise: string): string
     if close == ""
         return otherwise
@@ -1677,6 +1693,19 @@ func Checker.check_main()
         return
     end
     if not self.has_function("main")
+        var mine: [string] = []
+        for name in self.function_places.key_list()
+            if self.function_named(name).file == 0 and not contains(name, "<") and not contains(name, ".")
+                mine.add(name)
+            end
+        end
+        sort_strings(mine)
+        var close = closest("main", mine)
+        if close != ""
+            var spot = self.function_named(close)
+            self.add(spot.line, spot.column, spot.length, spot.file, "This program has no main function, so it has nowhere to start.", "This function is called " + close + ". Did you mean main?")
+            return
+        end
         self.add(1, 0, 1, -1, "This program has no main function, so it has nowhere to start.", "Add one:\n    func main()\n        print(42)\n    end")
         return
     end
@@ -2580,7 +2609,7 @@ func Checker.report_unknown_field(type: int, name: string, line: int, column: in
         options.add(field.name)
     end
     var close = closest(name, options)
-    self.add(line, column, length, file, self.type_name(type) + " has no field called " + name + ".", did_you_mean(close, ""))
+    self.add(line, column, length, file, self.type_name(type) + " has no field called " + name + ".", did_you_mean(close, field_list_words(self.type_name(type), options)))
 end
 
 func Checker.check_struct_method(place: int, type: int): int

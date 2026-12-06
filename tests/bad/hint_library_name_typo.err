@@ -1,0 +1,4 @@
+hint_library_name_typo.jamo line 1: I can't find a file called maths.jamo.
+    use "maths.jamo"
+        ^^^^^^^^^^^^
+Did you mean math.jamo? It looks in the same folder as the file using it, and in Jamo's own libraries.

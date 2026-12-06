@@ -19,6 +19,14 @@ bool is_number(Type type) {
     return type == Type::Int || type == Type::Float;
 }
 
+// "Player has x, y and speed.", for up to 8 fields, or ""
+std::string field_list_words(const std::string& owner, const std::vector<std::string>& fields) {
+    if (fields.empty() || fields.size() > 8) return "";
+    std::string words = fields[0];
+    for (size_t i = 1; i < fields.size(); i++) words += (i == fields.size() - 1 ? " and " : ", ") + fields[i];
+    return owner + " has " + words + ".";
+}
+
 int letters_different(const std::string& a, const std::string& b) {
     std::vector<int> row(b.size() + 1);
     for (size_t j = 0; j <= b.size(); j++) row[j] = static_cast<int>(j);
@@ -1026,6 +1034,16 @@ private:
         const auto found = functions.find("main");
         if (found == functions.end() && generic_functions.count("main")) return;
         if (found == functions.end()) {
+            std::vector<std::string> mine;
+            for (const auto& item : functions) {
+                if (item.second->spot.file == 0 && item.first.find('<') == std::string::npos && item.first.find('.') == std::string::npos) mine.push_back(item.first);
+            }
+            std::sort(mine.begin(), mine.end());
+            const std::string close = closest("main", mine);
+            if (!close.empty()) {
+                errors.add(functions[close]->spot, "This program has no main function, so it has nowhere to start.", "This function is called " + close + ". Did you mean main?");
+                return;
+            }
             errors.add({1, 0, 1}, "This program has no main function, so it has nowhere to start.", "Add one:\n    func main()\n        print(42)\n    end");
             return;
         }
@@ -1677,7 +1695,7 @@ private:
         std::vector<std::string> options;
         for (const StructField& field : program.types.fields_of(type)) options.push_back(field.name);
         const std::string close = closest(name, options);
-        errors.add(spot, type_name(type) + " has no field called " + name + ".", close.empty() ? "" : "Did you mean " + close + "?");
+        errors.add(spot, type_name(type) + " has no field called " + name + ".", close.empty() ? field_list_words(type_name(type), options) : "Did you mean " + close + "?");
     }
 
     Type check_struct_method(Expr& expr, Type type) {

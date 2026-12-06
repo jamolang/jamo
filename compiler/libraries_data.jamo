@@ -65,6 +65,11 @@ func builtin_library(name: string): string
     return ""
 end
 
+# The names of the built-in libraries, in order
+func builtin_library_names(): [string]
+    return ["builder.jamo", "bytes.jamo", "dict.jamo", "files.jamo", "g3d.jamo", "gamepad.jamo", "gfx.jamo", "grid.jamo", "jamo_debugger.jamo", "json.jamo", "list.jamo", "log.jamo", "map.jamo", "math.jamo", "maybe.jamo", "net.jamo", "particles.jamo", "png.jamo", "sound.jamo", "sprite.jamo", "tasks.jamo", "term.jamo", "test.jamo", "text.jamo", "time.jamo", "timer.jamo", "ui.jamo", "vec.jamo", "window.jamo"]
+end
+
 # The built-in library that makes a function with this name, or nothing
 func library_with_function(name: string): string
     match name

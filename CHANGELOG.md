@@ -2,6 +2,16 @@
 
 What changed in each version of Jamo.
 
+## 0.11.0
+
+- **Run errors show the code.** When a program run with `jamo run` stops with an error, like going past the end of an array, the line of code that did it now shows right under the message, the way build errors do. The `.exe` stays the same size, because only `jamo run` looks up the code.
+- **More hints in error messages:**
+  - A missing `main` when a function is called something close, like `mian`, says "This function is called mian. Did you mean main?"
+  - `use "maths.jamo"` asks "Did you mean math.jamo?"
+  - Using a field a struct doesn't have lists the ones it does have, like "Player has x, y and speed."
+
+  The playground gives the same messages.
+
 ## 0.10.0
 
 - **Clearer error messages.** More mistakes now come with a line that says how to fix them:

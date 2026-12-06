@@ -36,6 +36,7 @@ def make_source():
     return ("// Made by libraries/embed.py from the .jamo files in libraries. Change those, not this.\n"
             '#include "libraries.hpp"\n\n#include <map>\n\n'
             "const char* builtin_library(const std::string& name) {\n" + "".join(parts) + "    return nullptr;\n}\n\n"
+            "std::vector<std::string> builtin_library_names() {\n    return {" + ", ".join(f'"{name}"' for name, _ in library_texts()) + "};\n}\n\n"
             "std::string library_with_function(const std::string& name) {\n"
             "    static const std::map<std::string, std::string> places = {\n" + table + "    };\n"
             "    const auto found = places.find(name);\n"
@@ -68,6 +69,8 @@ def make_jamo_source():
         lines.append(f'        case "{name}"')
         lines.append(f'            return "{jamo_text(text)}"')
     lines += ["    end", '    return ""', "end", ""]
+    lines += ["# The names of the built-in libraries, in order", "func builtin_library_names(): [string]",
+              "    return [" + ", ".join(f'"{name}"' for name, _ in library_texts()) + "]", "end", ""]
     lines += ["# The built-in library that makes a function with this name, or nothing", "func library_with_function(name: string): string",
               "    match name"]
     for function, library in library_functions():

@@ -9632,6 +9632,10 @@ end
     return nullptr;
 }
 
+std::vector<std::string> builtin_library_names() {
+    return {"builder.jamo", "bytes.jamo", "dict.jamo", "files.jamo", "g3d.jamo", "gamepad.jamo", "gfx.jamo", "grid.jamo", "jamo_debugger.jamo", "json.jamo", "list.jamo", "log.jamo", "map.jamo", "math.jamo", "maybe.jamo", "net.jamo", "particles.jamo", "png.jamo", "sound.jamo", "sprite.jamo", "tasks.jamo", "term.jamo", "test.jamo", "text.jamo", "time.jamo", "timer.jamo", "ui.jamo", "vec.jamo", "window.jamo"};
+}
+
 std::string library_with_function(const std::string& name) {
     static const std::map<std::string, std::string> places = {
         {"_snprintf", "text.jamo"},

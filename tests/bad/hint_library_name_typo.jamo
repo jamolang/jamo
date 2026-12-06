@@ -1,0 +1,5 @@
+use "maths.jamo"
+
+func main()
+    print(1)
+end
